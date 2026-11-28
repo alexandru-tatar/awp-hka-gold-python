@@ -55,10 +55,12 @@ MANAGED = [
     "src/app/__init__.py",
     "src/app/main.py",
     "src/app/views.py",
+    "src/app/db.py",
     "src/app/static/app.css",
     "src/app/templates/page.html",
     "tests/conftest.py",
     "tests/test_app.py",
+    "tests/test_db.py",
 ]
 
 
@@ -190,16 +192,16 @@ def test_kein_entwicklungsmodus_im_betrieb():
         assert "PORTAL_DEV" not in path.read_text(encoding="utf-8"), path
 
 
-@pruefung("Container", ".dockerignore schließt .env, .git, Tests aus", "R-SEC-1")
+@pruefung("Container", ".dockerignore schließt .env, .git, Tests, lokale Daten aus", "R-SEC-1")
 def test_dockerignore():
     ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
-    assert {".env", ".git", ".venv", "tests", ".agents"} <= set(ignored)
+    assert {".env", ".git", ".venv", "tests", ".agents", "data"} <= set(ignored)
 
 
-@pruefung("Container", ".gitignore schließt .env aus", "R-SEC-1")
+@pruefung("Container", ".gitignore schließt .env und lokale Daten aus", "R-SEC-1")
 def test_gitignore():
     ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").split()
-    assert {".env", ".venv/"} <= set(ignored)
+    assert {".env", ".venv/", "data/"} <= set(ignored)
 
 
 # ── Gerüst der App ───────────────────────────────────────────────────────────
@@ -244,6 +246,26 @@ def test_kein_html_im_python_code():
     for file in PY_FILES:
         text = file.read_text(encoding="utf-8")
         assert not re.search(r"""f["']\s*<[a-zA-Z]""", text), f"{file}: HTML nur in Vorlagen"
+
+
+@pruefung("Gerüst der App", "Datenbank: MIGRATIONS als Tupel, user_version, WAL, Wartezeit, Fremdschlüssel", "R-PORT-8")
+def test_datenbank_mit_migrationen():
+    text = (SRC / "db.py").read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    values = [
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign | ast.AnnAssign)
+        and any(
+            isinstance(t, ast.Name) and t.id == "MIGRATIONS"
+            for t in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        )
+    ]
+    assert len(values) == 1 and isinstance(values[0], ast.Tuple), "R-PORT-8: MIGRATIONS ist kein Tupel in db.py"
+    functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+    assert {"connect", "migrate"} <= functions, "R-PORT-8: connect() oder migrate() fehlt in db.py"
+    for pragma in ("user_version", "journal_mode = WAL", "busy_timeout = 5000", "foreign_keys = ON"):
+        assert f"PRAGMA {pragma}" in text, f"R-PORT-8: PRAGMA {pragma} fehlt in db.py"
 
 
 @pruefung("Gerüst der App", "Geheimnisse nur aus APP_SECRET_…, ohne Ersatzwert", "R-SEC-1", "R-SEC-2")

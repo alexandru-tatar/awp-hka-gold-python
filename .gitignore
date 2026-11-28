@@ -4,6 +4,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 build/
+# Lokale Daten der App, wenn DATA_DIR fehlt (src/app/db.py), samt app.db-wal und app.db-shm
+data/
 .env
 .env.*
 .DS_Store

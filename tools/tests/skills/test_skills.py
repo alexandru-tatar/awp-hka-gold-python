@@ -155,7 +155,7 @@ def test_jede_regel_hat_eine_pruefung(name):
         assert set(re.findall(r"`([a-z]+)`", check)) & STAGES, f"{rule_id}: Prüfstelle fehlt"
 
 
-@pruefung("Regeln und Prüfungen", "Zählung im README stimmt (40 / 33 muss / 7 soll)")
+@pruefung("Regeln und Prüfungen", "Zählung im README stimmt (41 / 34 muss / 7 soll)")
 def test_readme_zaehlung():
     rows = {r[0].strip("`"): r for r in table_rows(README.split("## Zuordnung der Skills zu den Regeln")[1])}
     total = must = should = 0
@@ -169,7 +169,7 @@ def test_readme_zaehlung():
         total, must, should = total + count, must + levels.count("muss"), should + levels.count("soll")
     summe = rows["**Summe**"]
     assert summe[2] == f"**{total}**" and summe[3] == f"**{must}**" and summe[4] == f"**{should}**"
-    assert (total, must, should) == (40, 33, 7)
+    assert (total, must, should) == (41, 34, 7)
     assert f"**{total} Einzelregeln**" in README
 
 

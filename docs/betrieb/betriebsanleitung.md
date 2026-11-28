@@ -102,11 +102,44 @@ Die Befehle und ihre Wirkung stehen im [README, Abschnitt „Wartung“](../../R
 
 **Zweck:** Die App dauerhaft stilllegen.
 
-**Voraussetzungen:** Es ist entschieden, dass die App nicht mehr gebraucht wird. Daten, die erhalten bleiben sollen, sind gesichert (siehe Kapitel 8).
+**Voraussetzungen:** Es ist entschieden, dass die App nicht mehr gebraucht wird. Zugang zur VM als `sadmin` (ssh, sudo). Bekannt sind der Kurzname `<slug>` aus `manifest.json` und der Besitzer `<owner/repo>`.
 
-**Schritte:**
+**Offen, klären mit Auftraggeber:** Wer entscheidet über das Stilllegen und über die Daten? Welche Frist gilt für das Archiv (Datenschutz)? Bis dahin entscheidet niemand allein, und kein Archiv wird gelöscht.
 
-<!-- TODO: Schritte ergänzen. Das Repository enthält keinen Befehl dafür. Geplant: deploy.sh retire --env <stage|prod> --slug <slug> --by <user>, optional mit --purge-data --yes. Diese Option löscht die Daten der App (claude-proposal/09-pipeline-and-deploy.md §5.2). -->
+**Schritte:** Die Reihenfolge ist fest. Erst wenn ein Schritt geklappt hat, folgt der nächste.
+
+1. **Aus dem Portal entfernen.** Die App verschwindet nach etwa 5 s aus dem Menü:
+
+   ```bash
+   sudo portal-deploy remove <slug> --owner <owner/repo>
+   ```
+
+   Personen mit der Rolle `platform-admin` können das auch auf der Verwaltungsseite des Portals (`/_portal/admin`, „Entfernen …“).
+2. **Container stoppen und löschen.** Ein Container (Standard):
+
+   ```bash
+   sudo docker stop app-<slug>
+   sudo docker rm app-<slug>
+   ```
+
+   Mit `compose.yml` (mehrere Container) alle Services der App, ohne die Volumes:
+
+   ```bash
+   sudo docker compose -p app-<slug> -f ~/deploy/app-<slug>/compose.yml -f ~/deploy/app-<slug>/compose.deploy.yml down
+   ```
+
+3. **Volume sichern.** Die Daten liegen im Volume `app-<slug>-data`, bei `compose.yml` eventuell in weiteren Volumes. Alle anzeigen: `sudo docker volume ls --filter name=app-<slug>`. Sichern wie in [Kapitel 8](#8-sichern) beschrieben (HKA-85). Die App ist gestoppt, die Sicherung ist also vollständig. **Offen:** Ablageort des Archivs.
+4. **Volume löschen.** Erst wenn die Sicherung geprüft ist:
+
+   ```bash
+   sudo docker volume rm app-<slug>-data
+   ```
+
+5. **Archiv nach Ablauf der Frist löschen.** Die Frist ist offen (siehe oben). Das Löschen mit Datum festhalten.
+
+**Achtung, Kurzname nach 90 Tagen:** Nach `remove` bleibt der Kurzname an den Besitzer gebunden. Ein anderes Repository bekommt ihn erst nach 90 Tagen (PF-202). Danach kann ihn jemand anderes registrieren. `tools/deploy.sh` hängt dann ein Volume `app-<slug>-data` ein, das noch da ist, mit allen alten Daten. Deshalb muss Schritt 4 vor Ablauf der 90 Tage erledigt sein.
+
+Den Kurznamen wieder freigeben oder Apps endgültig löschen (`purge`) kann die Registry noch nicht.
 
 ## 8. Sichern
 
