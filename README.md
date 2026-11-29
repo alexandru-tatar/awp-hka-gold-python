@@ -92,6 +92,7 @@ src/app/db.py          Datenbank (SQLite) und MIGRATIONS; nur MIGRATIONS ergänz
 src/app/templates/     Jinja2-Vorlagen (nur Seiteninhalt)
 src/app/static/app.css eigenes CSS (nur Variablen des Portals)
 tests/                 Tests (pytest), tests/test_db.py: Migration mit alter Datenbank
+tests/seiten.json      Seiten, Testpersonen, Zustände und Ausnahmen für make check-seiten
 data/                  lokale Daten ohne DATA_DIR (nicht im Repository)
 platform_sdk/          Portal-Bibliothek (verwaltet, nicht ändern; vorläufige Fassung 1.2.1-dev)
 .agents/skills/        Regeln für die KI
@@ -101,7 +102,58 @@ platform_sdk/          Portal-Bibliothek (verwaltet, nicht ändern; vorläufige 
 
 `make lock` schreibt die Abhängigkeiten in `uv.lock` neu.
 
+`make browser` lädt Chromium für die Seitenprüfung (einmal je Rechner, etwa 280 MB, nach `~/.cache/ms-playwright`; beide Golden Master nutzen denselben Browser).
+
 `make sdk-update` ersetzt `platform_sdk/` durch die freigegebene Kopie aus dem Portal-Repository (`../portal/sdk/dist/python/platform_sdk`, dort mit `make sdk-release` gebaut). Andere Quelle: `make sdk-update SDK_DIST=…`.
+
+## Seitenprüfung im Browser
+
+`make check-seiten` (Teil von `make check` und der Pipeline) startet die App wie `make dev` mit Testdaten, öffnet jede Seite in Chromium auf Deutsch und auf Englisch und prüft sie mit axe-core und den Regeln der HKA. Geprüft werden die Seite selbst, jeder Dialog, den ein Knopf mit `data-dialog-open` öffnet, und die eigenen Zustände aus `tests/seiten.json`.
+
+In der ersten Version (HKA-81) machen nur diese Befunde die Prüfung rot:
+
+- Kontrast unter 4,5 : 1 (R-A11Y-1)
+- Formularfeld ohne sichtbare Beschriftung (R-A11Y-3)
+- Bild ohne Alternativtext (R-A11Y-7)
+- Dialog nicht mit genau zwei Knöpfen oder „Abbrechen“ nicht links (R-UI-2)
+- Knopf „OK“, „Ja“, „Nein“, „Yes“ oder „No“ (R-UI-3)
+
+Chromium laden Sie einmal je Rechner mit `make browser` (im Dev Container geschieht das automatisch).
+
+`tests/seiten.json` gehört der App. Jede GET-Adresse der App steht dort, sonst wird die Prüfung rot. Beispiel:
+
+```json
+{
+  "seiten": [
+    { "pfad": "/", "personen": ["student-test", "student-empty"] },
+    {
+      "pfad": "/noten/7",
+      "zustaende": [
+        {
+          "name": "Fehler im Formular",
+          "schritte": [{ "fuelle": "#note", "wert": "x" }, { "klick": "button[type=submit]" }, { "warte": ".field__error" }]
+        }
+      ]
+    }
+  ],
+  "keine_seiten": { "/export.csv": "liefert CSV, keine Seite" },
+  "ausnahmen": [
+    { "regel": "R-A11Y-1", "seite": "/", "element": ".amtlicher-hinweis", "begruendung": "Farbe vom Amt vorgegeben, Klärung in HKA-999" }
+  ]
+}
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `seiten[].pfad` | Adresse der Seite; bei einer Route mit Parametern eine Beispieladresse |
+| `seiten[].personen` | Testpersonen (Standard: die erste); je Person ein Durchlauf |
+| `seiten[].zustaende` | eigene Zustände: Seite neu laden, Schritte `klick`, `fuelle` (mit `wert`) und `warte` mit je einem CSS-Selektor, dann prüfen |
+| `keine_seiten` | GET-Adressen, die kein HTML liefern, mit Grund |
+| `ausnahmen` | je Ausnahme `regel`, `seite`, `element` (CSS-Selektor) und `begruendung`, alle Pflicht |
+
+**Ausnahmen nur mit Begründung.** Ohne Begründung wird die Prüfung rot. Eine Ausnahme gilt für ein Element auf einer Seite; einen Schalter für eine ganze Regel oder Seite gibt es nicht. Der Prüfbericht listet jede Ausnahme im Abschnitt „Ausnahmen“, im Review wird jede Begründung geprüft.
+
+Der Prüfbericht nennt je Fall Sprache, Seite, Zustand, Regel-ID und Element. Alle Befunde stehen in `build/pruefberichte/seiten-befunde-aktuell.md`, die Ausgabe der App in `build/pruefberichte/seiten-app.log`. Eine Regel später dazunehmen: `tools/seiten/README.md`.
 
 ## Selbsttests des Golden Master (Plattform-Team)
 
@@ -111,7 +163,8 @@ Getrennt von den Tests der App in `tests/`. Sie laufen nicht mit `make test`.
 |---|---|
 | `make check-skills` | `.agents/skills/`: Kopf, Regeln und Prüfungen (40 / 33 / 7), Zählung im README, Python- und JSON-Beispiele, Verweise auf Befehle und Dateien, Ruff-Verbote, Beispielantworten, Satzlänge, Gleichlauf mit `awp-hka-gold-js` |
 | `make check-starter` | Aufbau, Manifest, Abhängigkeiten, Ruff-Verbote, `Dockerfile`, Gerüst der App, Vorlagen und CSS, 401 auf jeder Route, Portal-Bibliothek, Image-Tag und Deploy (mit Platzhaltern für `docker`, `ssh`, `scp`), Gleichlauf mit `awp-hka-gold-js`. Mit `CHECK_DOCKER=1` zusätzlich Container bauen und starten, dazu zwei Images in derselben Minute |
-| `make check` | beide Selbsttests, dazu `make lint` und `make test`; schreibt den gemeinsamen Prüfnachweis. Läuft nach einem Fehler weiter, damit der Nachweis immer entsteht |
+| `make check-seiten` | jede Seite aus `tests/seiten.json` im Browser (siehe oben), Prüfregeln an Beispielseiten (auch die noch nicht aktiven), Negativfall: eingebautes fehlendes Label, „OK“ und zu wenig Kontrast müssen rot werden, Gleichlauf mit `awp-hka-gold-js` |
+| `make check` | alle drei Selbsttests, dazu `make lint` und `make test`; schreibt den gemeinsamen Prüfnachweis. Läuft nach einem Fehler weiter, damit der Nachweis immer entsteht |
 
 Jeder Befehl gibt einen deutschen Prüfbericht aus (Prüfbereiche, jede Prüfung mit Ergebnis und betroffenen Einzelregeln, alle 41 Einzelregeln mit Stand, Gesamtergebnis) und speichert ihn im Aufbau der Confluence-Vorlage [„Vorlage: User Story, Akzeptanzkriterien und Prüfnachweis“](https://hka-awp.atlassian.net/wiki/spaces/HKA/pages/19922945):
 
@@ -122,8 +175,9 @@ Jeder Befehl gibt einen deutschen Prüfbericht aus (Prüfbereiche, jede Prüfung
 Dateien in `build/pruefberichte/`:
 
 - `pruefnachweis-aktuell.md` (letzter `make check`, an das Ticket hängen), `pruefnachweis-<Datum_Uhrzeit>.md` (jeder Lauf)
-- `pruefbericht-<skills|starter>-aktuell.md` und `-<Datum_Uhrzeit>.md` (einzelne Selbsttests), `-aktuell.json` (Zusammenfassung für `make check`)
-- `<skills|starter>.xml` (JUnit, für die Pipeline)
+- `pruefbericht-<skills|starter|seiten>-aktuell.md` und `-<Datum_Uhrzeit>.md` (einzelne Selbsttests), `-aktuell.json` (Zusammenfassung für `make check`)
+- `<skills|starter|seiten>.xml` (JUnit, für die Pipeline)
+- `seiten-befunde-aktuell.md` (alle Befunde der Seitenprüfung), `seiten-app.log` (Ausgabe der App)
 
 In der Pipeline (GitHub Actions) setzt der Nachweis den Link zum Lauf und zum Pull Request selbst ein.
 
