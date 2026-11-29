@@ -51,7 +51,7 @@ class Fall:
 
     @property
     def id(self) -> str:
-        return f"{self.sprache} {self.pfad}" + (f" · {self.person}" if self.mit_person else "")
+        return f"{self.sprache} {self.pfad}" + (f" ({self.person})" if self.mit_person else "")
 
 
 @dataclass

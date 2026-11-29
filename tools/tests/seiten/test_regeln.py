@@ -5,6 +5,8 @@ Rot muss die Prüfung bei einem Verstoß gegen eine muss-Regel werden, eine Warn
 """
 
 import hashlib
+import json
+from pathlib import Path
 
 import pytest
 from common import JS_ROOT, pruefung
@@ -111,3 +113,19 @@ def test_byte_gleich():
         andere = JS_ROOT / rel
         assert andere.is_file(), f"{rel} fehlt im JavaScript-Golden-Master"
         assert datei.read_bytes() == andere.read_bytes(), f"{rel} ist im JavaScript-Golden-Master anders"
+
+
+@pruefung("Gleichlauf mit JavaScript", "Playwright nutzt dieselbe Chromium-Revision")
+@js
+def test_chromium_revision():
+    import playwright
+
+    def chromium(datei: Path) -> str:
+        browsers = json.loads(datei.read_text(encoding="utf-8"))["browsers"]
+        return next(b["revision"] for b in browsers if b["name"] == "chromium")
+
+    andere = JS_ROOT / "node_modules" / "playwright-core" / "browsers.json"
+    if not andere.is_file():
+        pytest.skip("node_modules fehlt im JavaScript-Golden-Master (npm ci)")
+    eigene = chromium(Path(playwright.__file__).parent / "driver" / "package" / "browsers.json")
+    assert eigene == chromium(andere), f"Python Chromium {eigene}, JavaScript {chromium(andere)}: Versionen abstimmen"
