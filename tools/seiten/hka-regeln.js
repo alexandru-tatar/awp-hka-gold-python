@@ -2,7 +2,8 @@
  * Seitenprüfung im Browser (HKA-81): axe-core und die eigenen Regeln der HKA.
  * Verwaltete Datei: nicht verändern (sonst PF-108). In JavaScript- und Python-Golden-Master byte-gleich.
  *
- * Läuft in der geprüften Seite, nach axe.min.js. Aufruf: await hkaSeitenpruefung()
+ * Läuft in der geprüften Seite, nach axe.min.js. Aufruf: await hkaSeitenpruefung({ alle, ausnahmen })
+ *   alle       true: auch die noch nicht aktiven Prüfungen (Selbsttest); sonst nur BASIS
  * Ergebnis: Liste der Befunde { regel, quelle, stufe, element, text, meldung }
  *   regel   Regel-ID aus den Skills (z. B. "R-UI-3") oder null für einen axe-Fund ohne eigene Regel
  *   quelle  "hka" (eigene Prüfung) oder "axe:<Regel von axe>"
@@ -20,6 +21,18 @@
     "R-A11Y-1": "muss", "R-A11Y-2": "muss", "R-A11Y-3": "muss", "R-A11Y-4": "muss", "R-A11Y-5": "muss",
     "R-A11Y-7": "muss", "R-UI-2": "muss", "R-UI-3": "muss", "R-UI-4": "soll", "R-DES-5": "soll",
   };
+
+  // Erste Version (HKA-81): Nur diese Prüfungen laufen und machen rot. Eine weitere Prüfung dazunehmen:
+  // hier eine Zeile ergänzen und in tools/seiten/pruefungen.json die Prüfung auf "aktiv": true setzen.
+  // Der übrige Code bleibt und läuft im Selbsttest mit { alle: true }.
+  const BASIS = [
+    "axe:color-contrast", // R-A11Y-1 Kontrast
+    "axe:image-alt", // R-A11Y-7 Bild ohne Alternativtext
+    "hka:R-A11Y-3", // Feld ohne sichtbare Beschriftung
+    "hka:R-UI-2", // Dialog: genau zwei Knöpfe, „Abbrechen“ links
+    "hka:R-UI-3", // Knopf „OK“, „Ja“, „Nein“, „Yes“, „No“
+    // später zum Beispiel: "hka:R-UI-4", "hka:R-A11Y-4", "hka:R-DES-5", "axe:label", "axe:heading-order"
+  ];
 
   // Regeln von axe, die zu einer Regel der HKA gehören
   const AXE_REGEL = {
@@ -93,6 +106,22 @@
     }
   }
 
+  // Steht knoepfe[index] links vom anderen Knopf? Offener Dialog: gemessen. Geschlossener Dialog: Reihenfolge im
+  // HTML, gedreht durch CSS (order, flex-direction: row-reverse, direction: rtl am gemeinsamen Elternelement).
+  function stehtLinks(knoepfe, index) {
+    const [a, b] = knoepfe.map((k) => k.getBoundingClientRect());
+    if (a.width > 0 && b.width > 0) return index === 0 ? a.left < b.left : b.left < a.left;
+    const reihe = knoepfe.map((k) => Number(getComputedStyle(k).order) || 0);
+    let ersterLinks = reihe[0] !== reihe[1] ? reihe[0] < reihe[1] : true;
+    const eltern = knoepfe[0].parentElement;
+    if (eltern && eltern === knoepfe[1].parentElement) {
+      const stil = getComputedStyle(eltern);
+      if (stil.display.includes("flex") && stil.flexDirection === "row-reverse") ersterLinks = !ersterLinks;
+      if (stil.direction === "rtl") ersterLinks = !ersterLinks;
+    }
+    return index === 0 ? ersterLinks : !ersterLinks;
+  }
+
   // R-UI-2: Dialog mit genau zwei Knöpfen, „Abbrechen“ (englisch „Cancel“) links
   function dialoge(liste) {
     const abbrechen = englisch() ? "cancel" : "abbrechen";
@@ -108,16 +137,12 @@
         befund(liste, "R-UI-2", dialog, `Dialog ohne Knopf „${wort}“`);
         continue;
       }
-      const [a, b] = knoepfe.map((k) => k.getBoundingClientRect());
-      const offen = a.width > 0 && b.width > 0;
-      const links = offen ? (index === 0 ? a.left < b.left : b.left < a.left) : index === 0;
-      if (!links) befund(liste, "R-UI-2", knoepfe[index], `„${wort}“ steht nicht links`);
+      if (!stehtLinks(knoepfe, index)) befund(liste, "R-UI-2", knoepfe[index], `„${wort}“ steht nicht links`);
     }
   }
 
-  // R-A11Y-3: jedes sichtbare Feld hat ein sichtbares <label>; R-UI-4: Pflichtfelder mit „(Pflichtfeld)“
+  // R-A11Y-3: jedes sichtbare Feld hat ein sichtbares <label>
   function felder(liste) {
-    const pflicht = englisch() ? "(required)" : "(Pflichtfeld)";
     for (const el of document.querySelectorAll(FELDER)) {
       if (!sichtbar(el)) continue;
       const labels = [...(el.labels || [])];
@@ -126,6 +151,15 @@
       } else if (!labels.some(sichtbarBeschriftet)) {
         befund(liste, "R-A11Y-3", el, "Beschriftung des Felds ist nicht sichtbar");
       }
+    }
+  }
+
+  // R-UI-4: Pflichtfelder mit „(Pflichtfeld)“ (englisch „(required)“) im Label
+  function pflichtfelder(liste) {
+    const pflicht = englisch() ? "(required)" : "(Pflichtfeld)";
+    for (const el of document.querySelectorAll(FELDER)) {
+      if (!sichtbar(el)) continue;
+      const labels = [...(el.labels || [])];
       const istPflicht = el.required || el.getAttribute("aria-required") === "true";
       const markiert = labels.some((l) =>
         [...l.querySelectorAll(".field__required")].some((s) => leer(s.textContent) === pflicht),
@@ -167,11 +201,25 @@
     }
   }
 
-  async function axeBefunde(liste) {
+  // Eigene Prüfungen je Regel
+  const EIGENE = {
+    "R-UI-3": knoepfeNennenAktion,
+    "R-UI-2": dialoge,
+    "R-A11Y-3": felder,
+    "R-UI-4": pflichtfelder,
+    "R-A11Y-4": tabellen,
+    "R-DES-5": bausteine,
+  };
+
+  async function axeBefunde(liste, alle) {
     if (typeof window.axe === "undefined") throw new Error("axe.min.js ist nicht geladen");
+    const regeln = BASIS.filter((p) => p.startsWith("axe:")).map((p) => p.slice(4));
+    if (!alle && !regeln.length) return;
+    // alle: jede Regel von axe aus AXE_TAGS (auch ohne eigene Regel der HKA); sonst nur die aus BASIS
+    const auswahl = alle ? { type: "tag", values: AXE_TAGS } : { type: "rule", values: regeln };
     // Der Hinweis „Entwicklungsmodus“ des Portal-SDK erscheint nur bei make dev, nie im Betrieb
     const ergebnis = await window.axe.run({ include: [["html"]], exclude: [[".dev-banner"]] }, {
-      runOnly: { type: "tag", values: AXE_TAGS },
+      runOnly: auswahl,
       resultTypes: ["violations"],
     });
     for (const verstoss of ergebnis.violations) {
@@ -187,14 +235,17 @@
     }
   }
 
-  window.hkaSeitenpruefung = async function () {
+  window.hkaSeitenpruefung = async function (optionen = {}) {
+    const alle = Boolean(optionen.alle);
     const liste = [];
-    await axeBefunde(liste);
-    knoepfeNennenAktion(liste);
-    dialoge(liste);
-    felder(liste);
-    tabellen(liste);
-    bausteine(liste);
+    await axeBefunde(liste, alle);
+    for (const [regel, pruefe] of Object.entries(EIGENE)) {
+      if (alle || BASIS.includes(`hka:${regel}`)) pruefe(liste);
+    }
     return liste;
   };
+
+  // Für den Selbsttest: welche Prüfungen aktiv sind
+  window.hkaSeitenpruefung.basis = BASIS.slice();
+  window.hkaSeitenpruefung.axeRegel = Object.assign({}, AXE_REGEL);
 })();

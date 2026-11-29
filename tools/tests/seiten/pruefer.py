@@ -35,6 +35,7 @@ OHNE_BROWSER = "Chromium für Playwright fehlt. Einmal ausführen: make browser"
 OHNE_SEITEN = "keine Seiten: tests/seiten.json fehlt oder ist fehlerhaft (siehe Seitenliste)"
 SPRACHEN = {"de": "de-DE", "en": "en-GB"}
 PRUEFUNGEN = json.loads((SKRIPTE / "pruefungen.json").read_text(encoding="utf-8"))
+AKTIV = [p for p in PRUEFUNGEN if p["aktiv"]]  # erste Version: nur diese Prüfungen (HKA-81)
 NEGATIVFALL = (SKRIPTE / "negativfall.html").read_text(encoding="utf-8")
 # Adressen, die keine Seiten der App sind
 KEINE_SEITE = ("/healthz", "/__dev", "/_sdk/")
@@ -75,11 +76,11 @@ def browser() -> Iterator[Browser]:
             b.close()
 
 
-def befunde(page: Page) -> list[dict]:
-    """axe-core und hka-regeln.js in die geladene Seite bringen und prüfen."""
+def befunde(page: Page, alle: bool = False) -> list[dict]:
+    """axe-core und hka-regeln.js in die geladene Seite bringen und prüfen (alle: auch nicht aktive Prüfungen)."""
     page.add_script_tag(path=SKRIPTE / "axe.min.js")
     page.add_script_tag(path=SKRIPTE / "hka-regeln.js")
-    return page.evaluate("hkaSeitenpruefung()")
+    return page.evaluate("alle => hkaSeitenpruefung({ alle })", alle)
 
 
 def zeile(b: dict) -> str:

@@ -68,7 +68,7 @@ def test_negativfall(lauf):
     ergebnis = lauf[NEGATIV]
     assert not ergebnis.fehler, ergebnis.fehler
     erwartet = re.search(r'data-hka-erwartet="([^"]*)"', pruefer.NEGATIVFALL).group(1).split(",")
-    rot = {f"{r}:rot" for e in pruefer.PRUEFUNGEN for _, b in rote_regeln(ergebnis, e) for r in [b["regel"]]}
+    rot = {f"{r}:rot" for e in pruefer.AKTIV for _, b in rote_regeln(ergebnis, e) for r in [b["regel"]]}
     assert rot == set(erwartet), f"rot: {sorted(rot) or 'nichts'}, erwartet {erwartet}"
 
 
@@ -91,6 +91,6 @@ def _pruefung(eintrag: dict):
     return test
 
 
-# Eine Prüfung je Eintrag in tools/seiten/pruefungen.json (in beiden Golden Mastern gleich)
-for _nummer, _eintrag in enumerate(pruefer.PRUEFUNGEN, start=1):
+# Eine Prüfung je aktivem Eintrag in tools/seiten/pruefungen.json (in beiden Golden Mastern gleich)
+for _nummer, _eintrag in enumerate(pruefer.AKTIV, start=1):
     globals()[f"test_regel_{_nummer:02d}"] = _pruefung(_eintrag)

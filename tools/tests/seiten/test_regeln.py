@@ -2,6 +2,8 @@
 
 Jede Seite in beispiele/ nennt in <meta name="hka-erwartet"> die erwarteten Befunde als „Regel:Stufe“.
 Rot muss die Prüfung bei einem Verstoß gegen eine muss-Regel werden, eine Warnung gibt es bei einer soll-Regel.
+Die Beispielseiten prüfen alle Prüfungen, auch die noch nicht aktiven: Wer eine Prüfung einschaltet, weiß,
+dass sie funktioniert. Welche aktiv sind, steht in tools/seiten/hka-regeln.js (BASIS) und pruefungen.json.
 """
 
 import hashlib
@@ -10,7 +12,19 @@ from pathlib import Path
 
 import pytest
 from common import JS_ROOT, pruefung
-from pruefer import AXE_SHA256, BEISPIELE, ROOT, SKRIPTE, Ergebnis, abgleich, befunde, passt, pruefe_zustaende, zeile
+from pruefer import (
+    AXE_SHA256,
+    BEISPIELE,
+    PRUEFUNGEN,
+    ROOT,
+    SKRIPTE,
+    Ergebnis,
+    abgleich,
+    befunde,
+    passt,
+    pruefe_zustaende,
+    zeile,
+)
 
 SEITEN = sorted(BEISPIELE.glob("*.html"))
 
@@ -28,7 +42,7 @@ def test_beispielseite(browser, seite):
     try:
         page.set_content(seite.read_text(encoding="utf-8"))
         erwartet = {e for e in (page.get_attribute('meta[name="hka-erwartet"]', "content") or "").split(",") if e}
-        gefunden = befunde(page)
+        gefunden = befunde(page, alle=True)  # auch die noch nicht aktiven Prüfungen
     finally:
         page.close()
     ist = {f"{b['regel']}:{b['stufe']}" for b in gefunden}
@@ -46,6 +60,20 @@ def test_befund_nennt_element(browser):
         page.close()
     assert befund["element"] == "main > form > div.actions > button.btn.btn--primary"
     assert befund["text"] == "OK" and befund["quelle"] == "hka"
+
+
+@pruefung("Prüfregeln", "Aktive Prüfungen: BASIS in hka-regeln.js passt zu pruefungen.json")
+def test_basis_wie_pruefungen(browser):
+    page = browser.new_page()
+    try:
+        page.add_script_tag(path=SKRIPTE / "hka-regeln.js")
+        basis, axe_regel = page.evaluate("[hkaSeitenpruefung.basis, hkaSeitenpruefung.axeRegel]")
+    finally:
+        page.close()
+    regeln_basis = {axe_regel.get(p[4:]) if p.startswith("axe:") else p[4:] for p in basis}
+    regeln_aktiv = {r for e in PRUEFUNGEN if e["aktiv"] for r in e["regeln"]}
+    assert None not in regeln_basis, f"axe-Regel in BASIS ohne Regel der HKA: {basis}"
+    assert regeln_basis == regeln_aktiv, f"BASIS {sorted(regeln_basis)}, pruefungen.json {sorted(regeln_aktiv)}"
 
 
 # Eigener Zustand wie in tests/seiten.json: erst ausfüllen, dann klicken, dann warten
