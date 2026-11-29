@@ -66,6 +66,13 @@
     return leer(text) || leer(el.getAttribute("aria-label"));
   }
 
+  // Was Screenreader vorlesen: aria-labelledby, sonst aria-label, sonst der sichtbare Text
+  function knopfName(el) {
+    const ids = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
+    const verweis = leer(ids.map((id) => document.getElementById(id)?.textContent || "").join(" "));
+    return verweis || leer(el.getAttribute("aria-label")) || knopfText(el);
+  }
+
   function pfad(el) {
     const teile = [];
     for (let e = el; e && e.nodeType === 1 && teile.length < 4; e = e.parentElement) {
@@ -104,8 +111,9 @@
   // R-UI-3: Knöpfe nennen die Aktion, nicht „OK“ oder „Ja“
   function knoepfeNennenAktion(liste) {
     for (const el of document.querySelectorAll(KNOEPFE)) {
-      const text = knopfText(el);
-      if (VERBOTEN.has(normal(text))) befund(liste, "R-UI-3", el, `Knopf „${text}“ nennt keine Aktion`);
+      // sichtbarer Text und vorgelesener Name: keiner darf „OK“, „Ja“ … sein
+      const text = [knopfText(el), knopfName(el)].find((t) => VERBOTEN.has(normal(t)));
+      if (text !== undefined) befund(liste, "R-UI-3", el, `Knopf „${text}“ nennt keine Aktion`);
     }
   }
 

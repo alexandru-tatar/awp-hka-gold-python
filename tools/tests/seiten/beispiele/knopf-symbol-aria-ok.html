@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <style>button, input, select, textarea { min-height: 44px; min-width: 44px; }</style>
+  <meta name="hka-erwartet" content="R-UI-3:rot">
+  <title>Symbol-Knopf mit aria-label OK</title>
+</head>
+<body>
+<main>
+<h1>Eingabe</h1>
+<!-- sichtbar nur ein Haken, Screenreader lesen „OK“ vor -->
+<p><button type="button" class="btn btn--secondary" aria-label="OK">✓</button></p>
+<!-- erlaubt: Symbol mit Namen, der die Aktion nennt -->
+<p><button type="button" class="btn btn--secondary" aria-label="Speichern">✓</button></p>
+</main>
+</body>
+</html>
