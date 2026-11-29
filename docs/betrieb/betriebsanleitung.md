@@ -62,6 +62,7 @@ Ohne das Portal davor antworten die Seiten der App mit 401. Das ist richtig, den
 **Schritte:**
 
 1. Prüfen, ob die App antwortet: <http://localhost:8080/healthz> muss `{"status":"ok"}` liefern.
+   Welcher Stand läuft, zeigt die Statusseite `<base>/status`, über das Portal z. B. `/apps/<slug>/status` (mit Anmeldung): Slug, Image-Tag, Bauzeit und Commit als JSON. Ohne Build-Daten (`make dev`) steht dort `unbekannt`. Am Container zeigt `docker inspect` dieselben Werte als Labels.
 2. Im Container prüft der `HEALTHCHECK` des Images dasselbe alle 10 Sekunden, nach 3 Fehlversuchen gilt der Container als ungesund. Der Prüfbefehl lautet `python -m platform_sdk.healthcheck`.
 3. Automatische Tests ausführen: `make test`.
 4. Regeln und Portal-Bibliothek prüfen: `make lint`.
