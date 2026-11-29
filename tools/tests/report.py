@@ -43,6 +43,15 @@ def warnung(nodeid: str, text: str) -> None:
     WARNUNGEN.setdefault(nodeid, []).append(text)
 
 
+# Ausnahmen aus tests/seiten.json (Seitenprüfung): eigener Abschnitt im Bericht, siehe ausnahme()
+AUSNAHMEN: list[str] = []
+
+
+def ausnahme(text: str) -> None:
+    """Eine Ausnahme für den Abschnitt „Ausnahmen“ (eine Zeile, Folgezeilen eingerückt)."""
+    AUSNAHMEN.append(text)
+
+
 @dataclass
 class Check:
     bereich: str
@@ -197,6 +206,12 @@ class Pruefbericht:
                 for case, message in zip(c.warned_cases, c.warnings, strict=False):
                     add(f"       ! {('[' + case + '] ') if case else ''}Warnung: {message}", yellow=True)
 
+        if self.regel_modus == "seiten":
+            add("")
+            add(" Ausnahmen aus tests/seiten.json (Begründung Pflicht, im Review prüfen)", bold=True)
+            for text in AUSNAHMEN or ["keine"]:
+                for nr, teil in enumerate(text.splitlines()):
+                    add(f"   {'   ' if nr else ''}{short(teil, WIDTH - 6)}")
         add("")
         add(single)
         out += self.render_rules()
@@ -235,6 +250,10 @@ class Pruefbericht:
             out.append(
                 (f"   {im} geprüft: {covered} von {len(rules)}. Die übrigen prüfen Pipeline oder Prüfskript.", {})
             )
+            if self.regel_modus == "seiten":
+                pruefungen = json.loads((ROOT / "tools" / "seiten" / "pruefungen.json").read_text(encoding="utf-8"))
+                aus = [", ".join(p["regeln"]) or "weitere axe-Regeln" for p in pruefungen if not p["aktiv"]]
+                out.append((f"   Noch nicht aktiv (erste Version, pruefungen.json): {', '.join(aus)}", {}))
             warnung_ = " · ! Warnung" if self.regel_modus == "seiten" else ""
             out.append((f"   Stand: ✔ bestanden · ✘ Fehler{warnung_} · ○ übersprungen · – hier nicht prüfbar", {}))
         current = None
@@ -293,6 +312,7 @@ class Pruefbericht:
             "fehler": fehler,
             "uebersprungen": sum(c.outcome == "skipped" for c in checks),
             "warnungen": sum(len(c.warnings) for c in checks),
+            "ausnahmen": list(AUSNAHMEN),
             "regeln": {r.id: self.rule_outcome(r) for r in load_rules()},
             "bericht": [text for text, _ in lines],
         }

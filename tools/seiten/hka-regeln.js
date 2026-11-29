@@ -2,13 +2,16 @@
  * Seitenprüfung im Browser (HKA-81): axe-core und die eigenen Regeln der HKA.
  * Verwaltete Datei: nicht verändern (sonst PF-108). In JavaScript- und Python-Golden-Master byte-gleich.
  *
- * Läuft in der geprüften Seite, nach axe.min.js. Aufruf: await hkaSeitenpruefung({ alle, ausnahmen })
+ * Läuft in der geprüften Seite, nach axe.min.js. Aufruf: await hkaSeitenpruefung({ alle, ausnahmen, markieren })
  *   alle       true: auch die noch nicht aktiven Prüfungen (Selbsttest); sonst nur BASIS
- * Ergebnis: Liste der Befunde { regel, quelle, stufe, element, text, meldung }
+ *   ausnahmen  [{ nr, regel, element }] aus tests/seiten.json für diese Seite; element ist ein CSS-Selektor
+ *   markieren  true: Elemente mit Befund farbig umranden (Bildschirmfotos)
+ * Ergebnis: Liste der Befunde { regel, quelle, stufe, element, text, meldung, ausnahme }
  *   regel   Regel-ID aus den Skills (z. B. "R-UI-3") oder null für einen axe-Fund ohne eigene Regel
  *   quelle  "hka" (eigene Prüfung) oder "axe:<Regel von axe>"
  *   stufe   "rot" (muss-Regel, axe serious/critical) oder "warnung" (soll-Regel, axe moderate/minor)
  *   element CSS-Pfad des Elements, text: sein sichtbarer Text (gekürzt)
+ *   ausnahme nr der Ausnahme, die für das Element gilt (es liegt im Selektor der Ausnahme), sonst null
  *
  * Deutsch und Englisch: Die erwarteten Wörter („Abbrechen“/„Cancel“, „(Pflichtfeld)“/„(required)“) richten
  * sich nach <html lang>. „OK“, „Ja“, „Nein“, „Yes“ und „No“ sind in beiden Sprachen verboten.
@@ -95,7 +98,7 @@
   function befund(liste, regel, el, meldung, quelle = "hka") {
     const stufe = STUFE[regel] === "muss" ? "rot" : "warnung";
     const text = el ? kurz(el.tagName === "INPUT" ? leer(el.value) : leer(el.textContent)) : "";
-    liste.push({ regel, quelle, stufe, element: el ? pfad(el) : "", text, meldung });
+    liste.push({ regel, quelle, stufe, element: el ? pfad(el) : "", text, meldung, el });
   }
 
   // R-UI-3: Knöpfe nennen die Aktion, nicht „OK“ oder „Ja“
@@ -230,9 +233,23 @@
         const ziel = node.target.flat().join(" ");
         const el = element(node.target);
         const text = kurz(el ? leer(el.textContent) : leer(node.html));
-        liste.push({ regel, quelle: `axe:${verstoss.id}`, stufe, element: ziel, text, meldung: verstoss.help });
+        liste.push({ regel, quelle: `axe:${verstoss.id}`, stufe, element: ziel, text, meldung: verstoss.help, el });
       }
     }
+  }
+
+  // Ausnahme aus tests/seiten.json: gleiche Regel, Element passt zum Selektor oder liegt darin
+  function ausnahmeFuer(befund, ausnahmen) {
+    if (!befund.el) return null;
+    for (const a of ausnahmen) {
+      if (a.regel !== befund.regel) continue;
+      try {
+        if (befund.el.matches(a.element) || befund.el.closest(a.element)) return a.nr;
+      } catch {
+        // ungültiger Selektor: die Ausnahme greift nicht (der Bericht meldet sie als nicht genutzt)
+      }
+    }
+    return null;
   }
 
   window.hkaSeitenpruefung = async function (optionen = {}) {
@@ -241,6 +258,14 @@
     await axeBefunde(liste, alle);
     for (const [regel, pruefe] of Object.entries(EIGENE)) {
       if (alle || BASIS.includes(`hka:${regel}`)) pruefe(liste);
+    }
+    for (const befund of liste) {
+      befund.ausnahme = ausnahmeFuer(befund, optionen.ausnahmen || []);
+      if (optionen.markieren && befund.el && befund.el.style) {
+        befund.el.style.outline = befund.ausnahme === null ? "4px solid #d0006f" : "4px dashed #6e6e6e";
+        befund.el.style.outlineOffset = "2px";
+      }
+      delete befund.el; // DOM-Elemente gehen nicht aus dem Browser hinaus
     }
     return liste;
   };

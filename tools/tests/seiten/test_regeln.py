@@ -20,6 +20,7 @@ from pruefer import (
     SKRIPTE,
     Ergebnis,
     abgleich,
+    ausnahme_fehler,
     befunde,
     passt,
     pruefe_zustaende,
@@ -125,6 +126,56 @@ def test_abgleich():
         "Eintrag /alt in tests/seiten.json passt zu keiner GET-Route der App",
     ], probleme
     assert "mit einer Beispieladresse" in probleme[1]
+
+
+@pruefung("Prüfregeln", "Ausnahme deckt den Befund an ihrem Element, nicht andere")
+def test_ausnahme_im_browser(browser):
+    page = browser.new_page()
+    try:
+        page.set_content((BEISPIELE / "knopf-ok.html").read_text(encoding="utf-8"))
+        passend = befunde(page, ausnahmen=[{"nr": 1, "regel": "R-UI-3", "element": ".actions"}])
+        andere_regel = befunde(page, ausnahmen=[{"nr": 2, "regel": "R-A11Y-1", "element": ".actions"}])
+        falscher_selektor = befunde(page, ausnahmen=[{"nr": 3, "regel": "R-UI-3", "element": "[[kaputt"}])
+    finally:
+        page.close()
+    assert [b["ausnahme"] for b in passend] == [1]
+    assert [b["ausnahme"] for b in andere_regel] == [None]
+    assert [b["ausnahme"] for b in falscher_selektor] == [None]
+
+
+AUSNAHME = {"regel": "R-A11Y-1", "seite": "/", "element": ".hinweis", "begruendung": "Farbe vom Amt vorgegeben"}
+
+
+@pruefung("Prüfregeln", "Ausnahme nur mit Begründung, Regel, Seite und einzelnem Element")
+@pytest.mark.parametrize(
+    ("aenderung", "erwartet"),
+    [
+        ({}, ""),
+        ({"begruendung": ""}, "Begründung fehlt"),
+        ({"begruendung": "weil"}, "Begründung fehlt oder ist zu kurz"),
+        ({"regel": "R-UI-4"}, "Regel wird nicht geprüft"),
+        ({"seite": "/fehlt"}, "Seite steht nicht unter"),
+        ({"element": "body"}, "ist die ganze Seite"),
+        ({"element": ""}, "element fehlt"),
+        ({"global": True}, "unbekannte Felder global"),
+    ],
+    ids=[
+        "gültig",
+        "ohne Begründung",
+        "Begründung zu kurz",
+        "Regel nicht aktiv",
+        "Seite fehlt",
+        "ganze Seite",
+        "ohne Element",
+        "globaler Schalter",
+    ],
+)
+def test_ausnahme_fehler(aenderung, erwartet):
+    probleme = ausnahme_fehler(1, {**AUSNAHME, **aenderung}, ["/"])
+    if erwartet:
+        assert any(erwartet in p for p in probleme), probleme
+    else:
+        assert probleme == []
 
 
 # ── Gleichlauf mit dem JavaScript-Golden-Master ──────────────────────────────

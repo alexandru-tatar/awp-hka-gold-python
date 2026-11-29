@@ -14,7 +14,7 @@ import re
 import pruefer
 import pytest
 from common import pruefung
-from report import warnung
+from report import ausnahme, warnung
 
 FAELLE = pruefer.faelle()
 SEITEN = bool(FAELLE)
@@ -35,11 +35,15 @@ def lauf(browser) -> dict[str, pruefer.Ergebnis]:
     return ergebnisse
 
 
+def funde_zu(ergebnis: pruefer.Ergebnis, regeln: list[str]) -> list[tuple[str, dict]]:
+    """Befunde zu diesen Regeln (leer: axe-Funde ohne eigene Regel), ohne die durch eine Ausnahme gedeckten."""
+    treffer = (lambda b: b["regel"] in regeln) if regeln else (lambda b: b["regel"] is None)
+    return [(z, b) for z, b in ergebnis.funde if treffer(b) and b.get("ausnahme") is None]
+
+
 def rote_regeln(ergebnis: pruefer.Ergebnis, eintrag: dict) -> list[tuple[str, dict]]:
     """Die roten Befunde, an denen die Prüfung zu diesem Eintrag aus pruefungen.json scheitert."""
-    regeln = eintrag["regeln"]
-    funde = [(z, b) for z, b in ergebnis.funde if (b["regel"] in regeln if regeln else b["regel"] is None)]
-    return [x for x in funde if x[1]["stufe"] == "rot"]
+    return [x for x in funde_zu(ergebnis, eintrag["regeln"]) if x[1]["stufe"] == "rot"]
 
 
 def meldung(funde: list[tuple[str, dict]]) -> str:
@@ -72,6 +76,23 @@ def test_negativfall(lauf):
     assert rot == set(erwartet), f"rot: {sorted(rot) or 'nichts'}, erwartet {erwartet}"
 
 
+@pruefung("Seiten", "Ausnahmen aus tests/seiten.json greifen (Abschnitt „Ausnahmen“)")
+def test_ausnahmen(request):
+    alle = pruefer.ausnahmen()
+    if not alle:
+        return
+    lauf = request.getfixturevalue("lauf")
+    for a in alle:
+        faelle = sorted(
+            {fid for fid, e in lauf.items() if fid != NEGATIV for _, b in e.funde if b.get("ausnahme") == a["nr"]}
+        )
+        anzahl = sum(b.get("ausnahme") == a["nr"] for fid, e in lauf.items() if fid != NEGATIV for _, b in e.funde)
+        wo = f"greift bei {anzahl} Befunden ({', '.join(faelle)})" if anzahl else "greift nicht"
+        ausnahme(f"{a['nr']}. {a['regel']} · {a['seite']} · {a['element']} · {wo}\nBegründung: {a['begruendung']}")
+        if not anzahl:
+            warnung(request.node.nodeid, f"Ausnahme {a['nr']} ({a['regel']} {a['element']}) greift nicht: entfernen")
+
+
 def _pruefung(eintrag: dict):
     regeln = eintrag["regeln"]
 
@@ -81,7 +102,7 @@ def _pruefung(eintrag: dict):
         ergebnis = lauf[fall.id]
         if ergebnis.fehler:
             pytest.skip("Seite nicht geladen")
-        funde = [(z, b) for z, b in ergebnis.funde if (b["regel"] in regeln if regeln else b["regel"] is None)]
+        funde = funde_zu(ergebnis, regeln)
         rot = rote_regeln(ergebnis, eintrag)
         if rot:
             pytest.fail(meldung(rot), pytrace=False)

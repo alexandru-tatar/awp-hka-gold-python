@@ -50,6 +50,7 @@ class Fall:
     person: str
     zustaende: list[dict] = field(default_factory=list)
     mit_person: bool = False  # mehrere Personen für diese Seite: Person im Namen des Falls
+    ausnahmen: list[dict] = field(default_factory=list)  # [{nr, regel, element}] für diese Seite
 
     @property
     def id(self) -> str:
@@ -76,11 +77,12 @@ def browser() -> Iterator[Browser]:
             b.close()
 
 
-def befunde(page: Page, alle: bool = False) -> list[dict]:
+def befunde(page: Page, alle: bool = False, ausnahmen: list[dict] = (), markieren: bool = False) -> list[dict]:
     """axe-core und hka-regeln.js in die geladene Seite bringen und prüfen (alle: auch nicht aktive Prüfungen)."""
     page.add_script_tag(path=SKRIPTE / "axe.min.js")
     page.add_script_tag(path=SKRIPTE / "hka-regeln.js")
-    return page.evaluate("alle => hkaSeitenpruefung({ alle })", alle)
+    optionen = {"alle": alle, "ausnahmen": list(ausnahmen), "markieren": markieren}
+    return page.evaluate("optionen => hkaSeitenpruefung(optionen)", optionen)
 
 
 def zeile(b: dict) -> str:
@@ -157,7 +159,7 @@ def seitenliste() -> tuple[dict, list[str]]:
     probleme = []
     if not isinstance(daten, dict) or not isinstance(daten.get("seiten"), list):
         return {}, [f"{rel} braucht eine Liste „seiten“"]
-    fremd = set(daten) - {"seiten", "keine_seiten"}
+    fremd = set(daten) - {"seiten", "keine_seiten", "ausnahmen"}
     if fremd:
         probleme.append(f"{rel}: unbekannte Felder {', '.join(sorted(fremd))}")
     bekannt = personen()
@@ -189,7 +191,49 @@ def seitenliste() -> tuple[dict, list[str]]:
         probleme.append(f'{rel}: „keine_seiten“ ist ein Objekt {{"/pfad": "Grund"}}')
     else:
         probleme += [f"keine_seiten {p}: Grund fehlt" for p, grund in keine.items() if not str(grund).strip()]
+    ausnahmen = daten.get("ausnahmen", [])
+    if not isinstance(ausnahmen, list):
+        probleme.append(f"{rel}: „ausnahmen“ ist eine Liste")
+    else:
+        seiten = [s.get("pfad") for s in daten["seiten"] if isinstance(s, dict)]
+        probleme += [f for nr, a in enumerate(ausnahmen, start=1) for f in ausnahme_fehler(nr, a, seiten)]
     return daten, probleme
+
+
+AUSNAHME_FELDER = ("regel", "seite", "element", "begruendung")
+GANZE_SEITE = {"*", "html", "body", ":root"}  # kein globaler Schalter: eine Ausnahme gilt für ein Element
+MIN_BEGRUENDUNG = 10
+
+
+def ausnahme_fehler(nr: int, a, seiten: list[str]) -> list[str]:
+    """Probleme einer Ausnahme aus tests/seiten.json (leer, wenn sie gültig ist)."""
+    if not isinstance(a, dict):
+        return [f"Ausnahme {nr}: ist kein Objekt mit {', '.join(AUSNAHME_FELDER)}"]
+    name = f"Ausnahme {nr} ({a.get('regel', '?')} auf {a.get('seite', '?')})"
+    probleme = []
+    fremd = set(a) - set(AUSNAHME_FELDER)
+    if fremd:
+        probleme.append(f"{name}: unbekannte Felder {', '.join(sorted(fremd))}")
+    fehlt = [f for f in AUSNAHME_FELDER[:3] if not isinstance(a.get(f), str) or not a[f].strip()]
+    if fehlt:
+        probleme.append(f"{name}: {', '.join(fehlt)} fehlt")
+    begruendung = a.get("begruendung")
+    if not isinstance(begruendung, str) or len(begruendung.strip()) < MIN_BEGRUENDUNG:
+        probleme.append(f"{name}: Begründung fehlt oder ist zu kurz (Pflicht, mindestens {MIN_BEGRUENDUNG} Zeichen)")
+    aktiv = sorted({r for e in AKTIV for r in e["regeln"]})
+    if isinstance(a.get("regel"), str) and a["regel"] and a["regel"] not in aktiv:
+        probleme.append(f"{name}: Regel wird nicht geprüft (geprüft: {', '.join(aktiv)})")
+    if isinstance(a.get("seite"), str) and a["seite"] and a["seite"] not in seiten:
+        probleme.append(f"{name}: Seite steht nicht unter „seiten“")
+    if isinstance(a.get("element"), str) and a["element"].strip() in GANZE_SEITE:
+        probleme.append(f"{name}: Element „{a['element']}“ ist die ganze Seite; eine Ausnahme gilt für ein Element")
+    return probleme
+
+
+def ausnahmen() -> list[dict]:
+    """Die Ausnahmen aus tests/seiten.json, je mit nr (ab 1); leer, wenn die Liste fehlerhaft ist."""
+    daten, probleme = seitenliste()
+    return [] if probleme else [{"nr": nr, **a} for nr, a in enumerate(daten.get("ausnahmen", []), start=1)]
 
 
 def abgleich(daten: dict, routen_: list[str]) -> list[str]:
@@ -216,12 +260,15 @@ def faelle() -> list[Fall]:
     if probleme:
         return []
     standard = personen()[:1]
+    alle_ausnahmen = ausnahmen()
     aus = []
     for seite in daten["seiten"]:
         leute = seite.get("personen") or standard
+        hier = [{k: a[k] for k in ("nr", "regel", "element")} for a in alle_ausnahmen if a["seite"] == seite["pfad"]]
         for person in leute:
             for sprache in SPRACHEN:
-                aus.append(Fall(seite["pfad"], sprache, person, seite.get("zustaende", []), len(leute) > 1))
+                zustaende = seite.get("zustaende", [])
+                aus.append(Fall(seite["pfad"], sprache, person, zustaende, len(leute) > 1, hier))
     return aus
 
 
@@ -304,11 +351,11 @@ def _schritt(page: Page, schritt: dict) -> None:
         page.wait_for_selector(schritt["warte"], timeout=3000)
 
 
-def pruefe_zustaende(page: Page, laden, eigene: list[dict], ergebnis: Ergebnis) -> None:
+def pruefe_zustaende(page: Page, laden, eigene: list[dict], ergebnis: Ergebnis, ausnahmen: list[dict] = ()) -> None:
     """Geladene Seite und ihre Dialoge prüfen, dann jeden eigenen Zustand: neu laden, Schritte, prüfen."""
     for zustand in _dialoge(page):
         ergebnis.zustaende.append(zustand)
-        ergebnis.funde += [(zustand, befund) for befund in befunde(page)]
+        ergebnis.funde += [(zustand, befund) for befund in befunde(page, ausnahmen=ausnahmen)]
     for eigener in eigene:
         laden()
         for schritt in eigener["schritte"]:
@@ -318,7 +365,7 @@ def pruefe_zustaende(page: Page, laden, eigene: list[dict], ergebnis: Ergebnis) 
                 was = json.dumps(schritt, ensure_ascii=False)
                 raise RuntimeError(f"Zustand „{eigener['name']}“: Schritt {was} gescheitert: {exc}") from None
         ergebnis.zustaende.append(eigener["name"])
-        ergebnis.funde += [(eigener["name"], befund) for befund in befunde(page)]
+        ergebnis.funde += [(eigener["name"], befund) for befund in befunde(page, ausnahmen=ausnahmen)]
 
 
 def _einbauen(context, url: str, html: str) -> None:
@@ -346,7 +393,8 @@ def pruefe(b: Browser, basis: str, fall: Fall, einbauen: str = "") -> Ergebnis:
             status = antwort.status if antwort else "keine Antwort"
             ergebnis.fehler = f"Status {status}, {typ or 'ohne Content-Type'}"
             return ergebnis
-        pruefe_zustaende(page, lambda: page.goto(basis + fall.pfad, wait_until="load"), fall.zustaende, ergebnis)
+        laden = lambda: page.goto(basis + fall.pfad, wait_until="load")  # noqa: E731
+        pruefe_zustaende(page, laden, fall.zustaende, ergebnis, fall.ausnahmen)
     except (Error, RuntimeError) as exc:
         ergebnis.fehler = str(exc).splitlines()[0]
     finally:
@@ -367,7 +415,8 @@ def schreibe_befunde(ergebnisse: dict[str, Ergebnis]) -> Path:
         for zustand, b in e.funde:
             element = f"`{b['element']}`" + (f" „{b['text']}“" if b["text"] else "")
             regel = b["regel"] or b["quelle"]
-            spalten = [fall_id, zustand, b["stufe"], regel, element, b["meldung"]]
+            stufe = f"Ausnahme {b['ausnahme']}" if b.get("ausnahme") is not None else b["stufe"]
+            spalten = [fall_id, zustand, stufe, regel, element, b["meldung"]]
             zeilen.append("| " + " | ".join(s.replace("|", "\\|") for s in spalten) + " |")
     if len(zeilen) == kopf:
         zeilen.append("| – | – | – | – | – | keine Befunde |")
