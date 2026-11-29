@@ -1,9 +1,11 @@
 """Seitenprüfung der App (HKA-81): jede Seite im Entwicklungsmodus mit Fake-Daten, auf Deutsch und Englisch.
 
-Die App startet wie mit make dev. Für jede Seite prüft der Browser die Seite selbst und jeden Dialog,
-den ein Knopf mit data-dialog-open öffnet (pruefer.py). Je Regel gibt es eine Prüfung mit einem Fall je
-Seite und Sprache. Rot: muss-Regeln und axe-Funde serious/critical. Warnung: soll-Regeln (R-UI-4, R-DES-5)
-und axe-Funde moderate/minor; sie stehen im Bericht mit „!“, der Lauf bleibt grün.
+Die Seiten stehen in tests/seiten.json; jede GET-Route der App muss dort stehen. Die App startet wie mit
+make dev. Für jede Seite prüft der Browser die Seite selbst, jeden Dialog, den ein Knopf mit data-dialog-open
+öffnet, und die eigenen Zustände aus tests/seiten.json (pruefer.py). Je Regel gibt es eine Prüfung mit einem
+Fall je Seite, Sprache und Testperson. Rot: muss-Regeln und axe-Funde serious/critical.
+Warnung: soll-Regeln (R-UI-4, R-DES-5) und axe-Funde moderate/minor; sie stehen im Bericht mit „!“,
+der Lauf bleibt grün.
 Alle Befunde stehen zusätzlich in build/pruefberichte/seiten-befunde-aktuell.md.
 """
 
@@ -14,6 +16,9 @@ from report import warnung
 
 FAELLE = pruefer.faelle()
 IDS = [f.id for f in FAELLE]
+if not FAELLE:  # Seitenliste fehlt oder ist fehlerhaft: jede Prüfung einmal übersprungen, Grund im Bericht
+    FAELLE = [pytest.param(None, marks=pytest.mark.skip(reason=pruefer.OHNE_SEITEN))]
+    IDS = ["keine Seiten"]
 
 
 @pytest.fixture(scope="session")
@@ -30,7 +35,15 @@ def meldung(funde: list[tuple[str, dict]]) -> str:
     return f"{zustand}: {pruefer.zeile(befund)}{weitere}"
 
 
-@pruefung("Seiten", "Jede Seite lädt im Entwicklungsmodus (Status 200, HTML)")
+@pruefung("Seiten", "Seitenliste tests/seiten.json passt zu den Routen der App")
+def test_seitenliste():
+    daten, probleme = pruefer.seitenliste()
+    probleme = pruefer.abgleich(daten, pruefer.routen()) + probleme  # fehlende Seiten zuerst
+    weitere = f" (+{len(probleme) - 1} weitere)" if len(probleme) > 1 else ""
+    assert not probleme, "\n".join([probleme[0] + weitere, *probleme[1:]])
+
+
+@pruefung("Seiten", "Jede Seite und jeder Zustand lädt im Entwicklungsmodus (Status 200, HTML)")
 @pytest.mark.parametrize("fall", FAELLE, ids=IDS)
 def test_seite_laedt(lauf, fall):
     assert not lauf[fall.id].fehler, lauf[fall.id].fehler

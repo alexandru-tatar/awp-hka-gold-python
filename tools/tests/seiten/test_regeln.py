@@ -8,7 +8,7 @@ import hashlib
 
 import pytest
 from common import JS_ROOT, pruefung
-from pruefer import AXE_SHA256, BEISPIELE, ROOT, SKRIPTE, befunde, zeile
+from pruefer import AXE_SHA256, BEISPIELE, ROOT, SKRIPTE, Ergebnis, abgleich, befunde, passt, pruefe_zustaende, zeile
 
 SEITEN = sorted(BEISPIELE.glob("*.html"))
 
@@ -44,6 +44,57 @@ def test_befund_nennt_element(browser):
         page.close()
     assert befund["element"] == "main > form > div.actions > button.btn.btn--primary"
     assert befund["text"] == "OK" and befund["quelle"] == "hka"
+
+
+# Eigener Zustand wie in tests/seiten.json: erst ausfüllen, dann klicken, dann warten
+WEITER = {
+    "name": "Weiter mit Name",
+    "schritte": [{"fuelle": "#name", "wert": "Erika"}, {"klick": "#weiter"}, {"warte": "#ohne-label"}],
+}
+
+
+@pruefung("Prüfregeln", "Zustände: Dialoge und Schritte aus tests/seiten.json werden geprüft")
+def test_zustaende(browser):
+    html = (BEISPIELE / "zustaende.html").read_text(encoding="utf-8")
+    page = browser.new_page()
+    ergebnis = Ergebnis()
+    try:
+        page.set_content(html)
+        pruefe_zustaende(page, lambda: page.set_content(html), [WEITER], ergebnis)
+    finally:
+        page.close()
+    assert ergebnis.zustaende == ["Seite", "Dialog frage", "Weiter mit Name"], ergebnis.zustaende
+    ist = {(z, b["regel"], b["stufe"]) for z, b in ergebnis.funde}
+    assert ist == {("Dialog frage", "R-A11Y-3", "rot"), ("Weiter mit Name", "R-A11Y-3", "rot")}, sorted(ist)
+
+
+@pruefung("Prüfregeln", "Seitenliste: Adressen passen zu Routen mit Parametern")
+@pytest.mark.parametrize(
+    ("route", "pfad", "erwartet"),
+    [
+        ("/", "/", True),
+        ("/noten", "/noten?semester=2", True),
+        ("/noten/{id}", "/noten/7", True),
+        ("/noten/:id", "/noten/7", True),
+        ("/noten/{id}", "/noten", False),
+        ("/noten", "/kurse", False),
+    ],
+    ids=lambda x: str(x),
+)
+def test_passt(route, pfad, erwartet):
+    assert passt(route, pfad) is erwartet
+
+
+@pruefung("Prüfregeln", "Seitenliste: fehlende Seite und Eintrag ohne Route werden gemeldet")
+def test_abgleich():
+    daten = {"seiten": [{"pfad": "/"}, {"pfad": "/alt"}], "keine_seiten": {"/export.csv": "liefert CSV"}}
+    probleme = abgleich(daten, ["/", "/export.csv", "/noten", "/noten/{id}"])
+    assert [p.split(" (")[0] for p in probleme] == [
+        "Seite /noten fehlt in tests/seiten.json",
+        "Seite /noten/{id} fehlt in tests/seiten.json",
+        "Eintrag /alt in tests/seiten.json passt zu keiner GET-Route der App",
+    ], probleme
+    assert "mit einer Beispieladresse" in probleme[1]
 
 
 # ── Gleichlauf mit dem JavaScript-Golden-Master ──────────────────────────────

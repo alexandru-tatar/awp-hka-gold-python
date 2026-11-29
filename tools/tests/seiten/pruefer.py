@@ -2,8 +2,9 @@
 
 Die Prüfung selbst steht in tools/seiten/hka-regeln.js und ist in beiden Golden Mastern byte-gleich.
 Dieses Modul startet die App im Entwicklungsmodus (wie make dev: Test-Anmeldung, Fake-Schnittstellen,
-Kit-CSS des Portals), meldet eine Testperson an, öffnet jede Seite auf Deutsch und Englisch und sammelt
-die Befunde: für die Seite selbst und für jeden Dialog, den ein Knopf mit data-dialog-open öffnet.
+Kit-CSS des Portals), meldet je Seite aus tests/seiten.json die Testpersonen an, öffnet die Seite auf Deutsch
+und Englisch und sammelt die Befunde: für die Seite selbst, für jeden Dialog, den ein Knopf mit
+data-dialog-open öffnet, und für jeden Zustand, den die App in tests/seiten.json beschreibt.
 Gleicher Aufbau wie tools/tests/seiten/pruefer.js im JavaScript-Golden-Master.
 """
 
@@ -28,8 +29,10 @@ ROOT = Path(__file__).resolve().parents[3]
 SKRIPTE = ROOT / "tools" / "seiten"
 BEISPIELE = Path(__file__).resolve().parent / "beispiele"
 LOG = ROOT / "build" / "pruefberichte" / "seiten-app.log"
+SEITENLISTE = ROOT / "tests" / "seiten.json"
 AXE_SHA256 = "20c09fe157a8a34a30e241aaa1fcdade657734f08ab379ecfbeb7d45cc46e878"
 OHNE_BROWSER = "Chromium für Playwright fehlt. Einmal ausführen: make browser"
+OHNE_SEITEN = "keine Seiten: tests/seiten.json fehlt oder ist fehlerhaft (siehe Seitenliste)"
 SPRACHEN = {"de": "de-DE", "en": "en-GB"}
 PRUEFUNGEN = json.loads((SKRIPTE / "pruefungen.json").read_text(encoding="utf-8"))
 # Adressen, die keine Seiten der App sind
@@ -38,15 +41,17 @@ KEINE_SEITE = ("/healthz", "/__dev", "/_sdk/")
 
 @dataclass
 class Fall:
-    """Eine Seite in einer Sprache, angemeldet als eine Testperson."""
+    """Eine Seite in einer Sprache, angemeldet als eine Testperson, mit den eigenen Zuständen aus tests/seiten.json."""
 
     pfad: str
     sprache: str
     person: str
+    zustaende: list[dict] = field(default_factory=list)
+    mit_person: bool = False  # mehrere Personen für diese Seite: Person im Namen des Falls
 
     @property
     def id(self) -> str:
-        return f"{self.sprache} {self.pfad}"
+        return f"{self.sprache} {self.pfad}" + (f" · {self.person}" if self.mit_person else "")
 
 
 @dataclass
@@ -87,8 +92,8 @@ def zeile(b: dict) -> str:
 
 
 def routen() -> list[str]:
-    """GET-Adressen der App ohne Parameter, wie die Konformitätsprüfung sie findet (ohne /healthz, /__dev, /_sdk)."""
-    from fastapi.routing import APIRoute
+    """GET-Adressen der App (ohne /healthz, /__dev, /_sdk); Parameter in der Form {name}."""
+    from starlette.routing import Route
 
     os.environ.pop("PORTAL_DEV", None)
     os.environ.setdefault("PORTAL_ENV", "test")
@@ -104,7 +109,7 @@ def routen() -> list[str]:
     pfade = [
         r.path
         for r in flach(app.routes)
-        if isinstance(r, APIRoute) and "GET" in r.methods and "{" not in r.path and not r.path.startswith(KEINE_SEITE)
+        if isinstance(r, Route) and "GET" in (r.methods or ()) and not r.path.startswith(KEINE_SEITE)
     ]
     return sorted(set(pfade))
 
@@ -115,9 +120,107 @@ def personen() -> list[str]:
     return [p["sub"] for p in TEST_PERSONS]
 
 
+def passt(route: str, pfad: str) -> bool:
+    """Passt die Adresse aus tests/seiten.json zur Route? Parameter ({id} oder :id) stehen für einen Abschnitt."""
+    teile, soll = route.strip("/").split("/"), pfad.split("?")[0].strip("/").split("/")
+    return len(teile) == len(soll) and all(t[:1] in ("{", ":") or t == s for t, s in zip(teile, soll, strict=True))
+
+
+SCHRITTE = {"klick": set(), "fuelle": {"wert"}, "warte": set()}
+
+
+def _schritt_fehler(schritt) -> str:
+    if not isinstance(schritt, dict):
+        return "ist kein Objekt"
+    art = [k for k in SCHRITTE if k in schritt]
+    if len(art) != 1:
+        return f"braucht genau eins von {', '.join(SCHRITTE)}"
+    fremd = set(schritt) - {art[0]} - SCHRITTE[art[0]]
+    if fremd:
+        return f"hat unbekannte Felder {', '.join(sorted(fremd))}"
+    if not isinstance(schritt[art[0]], str) or not schritt[art[0]]:
+        return f"„{art[0]}“ braucht einen CSS-Selektor"
+    return ""
+
+
+def seitenliste() -> tuple[dict, list[str]]:
+    """tests/seiten.json lesen und prüfen; liefert die Liste und die Probleme (leer, wenn alles passt)."""
+    rel = SEITENLISTE.relative_to(ROOT)
+    if not SEITENLISTE.is_file():
+        return {}, [f"{rel} fehlt: jede Seite der App dort eintragen (siehe README)"]
+    try:
+        daten = json.loads(SEITENLISTE.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return {}, [f"{rel} ist kein gültiges JSON (Zeile {exc.lineno}: {exc.msg})"]
+    probleme = []
+    if not isinstance(daten, dict) or not isinstance(daten.get("seiten"), list):
+        return {}, [f"{rel} braucht eine Liste „seiten“"]
+    fremd = set(daten) - {"seiten", "keine_seiten"}
+    if fremd:
+        probleme.append(f"{rel}: unbekannte Felder {', '.join(sorted(fremd))}")
+    bekannt = personen()
+    for nr, seite in enumerate(daten["seiten"], start=1):
+        name = f"Seite {nr}"
+        if not isinstance(seite, dict) or not str(seite.get("pfad", "")).startswith("/"):
+            probleme.append(f"{name}: „pfad“ fehlt oder beginnt nicht mit /")
+            continue
+        name = f"Seite {seite['pfad']}"
+        fremd = set(seite) - {"pfad", "personen", "zustaende"}
+        if fremd:
+            probleme.append(f"{name}: unbekannte Felder {', '.join(sorted(fremd))}")
+        if not isinstance(seite.get("personen", []), list) or not isinstance(seite.get("zustaende", []), list):
+            probleme.append(f"{name}: „personen“ und „zustaende“ sind Listen")
+            continue
+        for person in seite.get("personen", []):
+            if person not in bekannt:
+                probleme.append(f"{name}: Testperson {person} gibt es nicht (bekannt: {', '.join(bekannt)})")
+        for zustand in seite.get("zustaende", []):
+            if not isinstance(zustand, dict) or not zustand.get("name") or not zustand.get("schritte"):
+                probleme.append(f"{name}: Zustand braucht „name“ und „schritte“")
+                continue
+            for schritt in zustand["schritte"]:
+                fehler = _schritt_fehler(schritt)
+                if fehler:
+                    probleme.append(f"{name}, Zustand „{zustand['name']}“: Schritt {fehler}")
+    keine = daten.get("keine_seiten", {})
+    if not isinstance(keine, dict):
+        probleme.append(f'{rel}: „keine_seiten“ ist ein Objekt {{"/pfad": "Grund"}}')
+    else:
+        probleme += [f"keine_seiten {p}: Grund fehlt" for p, grund in keine.items() if not str(grund).strip()]
+    return daten, probleme
+
+
+def abgleich(daten: dict, routen_: list[str]) -> list[str]:
+    """Jede GET-Route steht in tests/seiten.json (als Seite oder unter keine_seiten), jeder Eintrag hat eine Route."""
+    rel = SEITENLISTE.relative_to(ROOT)
+    seiten = [s["pfad"] for s in daten.get("seiten", []) if isinstance(s, dict) and "pfad" in s]
+    keine = list(daten.get("keine_seiten", {}) or {})
+    probleme = []
+    for route in routen_:
+        if route in keine or any(passt(route, p) for p in seiten):
+            continue
+        wie = "mit einer Beispieladresse " if any(t[:1] in ("{", ":") for t in route.split("/")) else ""
+        wohin = f"{wie}unter „seiten“ eintragen oder unter „keine_seiten“ mit Grund"
+        probleme.append(f"Seite {route} fehlt in {rel} ({wohin})")
+    for pfad in seiten + keine:
+        if not any(passt(r, pfad) for r in routen_):
+            probleme.append(f"Eintrag {pfad} in {rel} passt zu keiner GET-Route der App")
+    return probleme
+
+
 def faelle() -> list[Fall]:
-    person = personen()[0]
-    return [Fall(pfad, sprache, person) for pfad in routen() for sprache in SPRACHEN]
+    """Je Seite aus tests/seiten.json, Sprache und Person ein Fall (ohne gültige Liste: keine Fälle)."""
+    daten, probleme = seitenliste()
+    if probleme:
+        return []
+    standard = personen()[:1]
+    aus = []
+    for seite in daten["seiten"]:
+        leute = seite.get("personen") or standard
+        for person in leute:
+            for sprache in SPRACHEN:
+                aus.append(Fall(seite["pfad"], sprache, person, seite.get("zustaende", []), len(leute) > 1))
+    return aus
 
 
 def _freier_port() -> int:
@@ -176,7 +279,7 @@ def _anmelden(context, basis: str, person: str) -> None:
         raise RuntimeError(f"Test-Anmeldung als {person} gescheitert: Status {antwort.status}")
 
 
-def _zustaende(page: Page) -> Iterator[str]:
+def _dialoge(page: Page) -> Iterator[str]:
     """Die Seite selbst, dann jeder Dialog, den ein sichtbarer Knopf mit data-dialog-open öffnet."""
     yield "Seite"
     for ziel in page.eval_on_selector_all("[data-dialog-open]", "els => els.map(e => e.dataset.dialogOpen)"):
@@ -188,6 +291,32 @@ def _zustaende(page: Page) -> Iterator[str]:
         yield f"Dialog {ziel}"
         page.keyboard.press("Escape")
         page.wait_for_selector(f"dialog#{ziel}:not([open])", state="attached", timeout=3000)
+
+
+def _schritt(page: Page, schritt: dict) -> None:
+    if "klick" in schritt:
+        page.click(schritt["klick"], timeout=3000)
+    elif "fuelle" in schritt:
+        page.fill(schritt["fuelle"], str(schritt.get("wert", "")), timeout=3000)
+    else:
+        page.wait_for_selector(schritt["warte"], timeout=3000)
+
+
+def pruefe_zustaende(page: Page, laden, eigene: list[dict], ergebnis: Ergebnis) -> None:
+    """Geladene Seite und ihre Dialoge prüfen, dann jeden eigenen Zustand: neu laden, Schritte, prüfen."""
+    for zustand in _dialoge(page):
+        ergebnis.zustaende.append(zustand)
+        ergebnis.funde += [(zustand, befund) for befund in befunde(page)]
+    for eigener in eigene:
+        laden()
+        for schritt in eigener["schritte"]:
+            try:
+                _schritt(page, schritt)
+            except Error as exc:
+                was = json.dumps(schritt, ensure_ascii=False)
+                raise RuntimeError(f"Zustand „{eigener['name']}“: Schritt {was} gescheitert: {exc}") from None
+        ergebnis.zustaende.append(eigener["name"])
+        ergebnis.funde += [(eigener["name"], befund) for befund in befunde(page)]
 
 
 def pruefe(b: Browser, basis: str, fall: Fall) -> Ergebnis:
@@ -203,9 +332,7 @@ def pruefe(b: Browser, basis: str, fall: Fall) -> Ergebnis:
             status = antwort.status if antwort else "keine Antwort"
             ergebnis.fehler = f"Status {status}, {typ or 'ohne Content-Type'}"
             return ergebnis
-        for zustand in _zustaende(page):
-            ergebnis.zustaende.append(zustand)
-            ergebnis.funde += [(zustand, befund) for befund in befunde(page)]
+        pruefe_zustaende(page, lambda: page.goto(basis + fall.pfad, wait_until="load"), fall.zustaende, ergebnis)
     except (Error, RuntimeError) as exc:
         ergebnis.fehler = str(exc).splitlines()[0]
     finally:
