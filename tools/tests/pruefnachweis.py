@@ -5,7 +5,7 @@ Der automatische Lauf füllt aus, was er belegen kann (Datum, Commit, Prüfweg, 
 Regeln, Commit-Nachrichten). Alles andere bleibt [OFFEN] oder [ ] und prüft der Reviewer.
 
 Aufruf:
-  make check-skills / make check-starter  →  report.py schreibt den Bericht eines Selbsttests
+  make check-skills / check-starter / check-seiten  →  report.py schreibt den Bericht eines Laufs
   make check                              →  python tools/tests/pruefnachweis.py (gemeinsamer Nachweis)
 
 In der Pipeline (GitHub Actions) stehen Link zum Lauf und zum Pull Request automatisch im Nachweis.
@@ -31,6 +31,7 @@ TICKET_RE = re.compile(r"^HKA-\d+\b")
 LAEUFE = [
     ("skills", "make check-skills", "Selbsttest Skills"),
     ("starter", "make check-starter", "Selbsttest Starter"),
+    ("seiten", "make check-seiten", "Seitenprüfung"),
 ]
 NEBENLAEUFE = [("lint", "make lint"), ("test", "make test")]
 

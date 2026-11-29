@@ -1,7 +1,8 @@
 """Prüfbericht für die Selbsttests des Golden Master (pytest-Plugin).
 
 Ersetzt die Punkte von pytest durch einen deutschen Bericht: Prüfbereiche, jede Prüfung mit
-Ergebnis, alle 41 Einzelregeln mit Stand, Gesamtergebnis. Der Bericht wird zusätzlich als
+Ergebnis, alle 41 Einzelregeln mit Stand, Gesamtergebnis. Drei Läufe nutzen ihn: Skills, Starter und
+Seiten (Seitenprüfung im Browser, HKA-81). Der Bericht wird zusätzlich als
 Markdown in `build/pruefberichte/` abgelegt, im Aufbau der Confluence-Vorlage „Prüfnachweis“
 (Vorlage B und Checkliste Code-Review, siehe pruefnachweis.py). Eine JSON-Zusammenfassung
 daneben nutzt `make check` für den gemeinsamen Prüfnachweis.
@@ -24,6 +25,12 @@ import pytest
 from common import ROOT, RULE_PREFIX, SKILL_NAMES, SKILLS_DIR, load_skill
 
 WIDTH = 100
+# Art des Laufs: Titel im Nachweis, „Abdeckung … durch …“, „… geprüft“
+LAUF = {
+    "skills": ("Skills", "die Skills", "In den Skills"),
+    "starter": ("Starter", "den Starter", "Im Starter"),
+    "seiten": ("Seiten", "die Seitenprüfung", "In der Seitenprüfung"),
+}
 MARK = {"passed": "✔", "failed": "✘", "skipped": "○"}
 WORD = {"passed": "bestanden", "failed": "FEHLER", "skipped": "übersprungen"}
 
@@ -78,7 +85,8 @@ class Pruefbericht:
     def __init__(self, config: pytest.Config, titel: str, regel_modus: str) -> None:
         self.config = config
         self.titel = titel
-        self.regel_modus = regel_modus  # "skills": alle Regeln aus Sicht der Skills; "starter": Abdeckung im Starter
+        # "skills": alle Regeln aus Sicht der Skills; "starter" und "seiten": Abdeckung durch diesen Lauf
+        self.regel_modus = regel_modus
         self.checks: dict[str, Check] = {}
         self.order: list[str] = []
         self.case_param: dict[str, str] = {}
@@ -198,12 +206,13 @@ class Pruefbericht:
             out.append((f" Einzelregeln in den Skills ({len(rules)}, davon {must} „muss“)", {"bold": True}))
             out.append(("   Stand: ✔ Regel, Prüfung und Beispiele des Skills sind stimmig", {}))
         else:
+            durch, im = LAUF[self.regel_modus][1:]
             out.append(
-                (f" Abdeckung der Einzelregeln durch den Starter ({len(rules)}, davon {must} „muss“)", {"bold": True})
+                (f" Abdeckung der Einzelregeln durch {durch} ({len(rules)}, davon {must} „muss“)", {"bold": True})
             )
             covered = sum(self.rule_outcome(r) is not None for r in rules)
             out.append(
-                (f"   Im Starter geprüft: {covered} von {len(rules)}. Die übrigen prüfen Pipeline oder Prüfskript.", {})
+                (f"   {im} geprüft: {covered} von {len(rules)}. Die übrigen prüfen Pipeline oder Prüfskript.", {})
             )
             out.append(("   Stand: ✔ bestanden · ✘ Fehler · ○ übersprungen · – hier nicht prüfbar", {}))
         current = None
@@ -269,7 +278,7 @@ class Pruefbericht:
         datei = pruefnachweis.datei_fuer(slug, zeit)
         markdown, _, _ = pruefnachweis.render(
             {
-                "titel": "Skills" if self.regel_modus == "skills" else "Starter",
+                "titel": LAUF[self.regel_modus][0],
                 "befehle": [f"make check-{self.regel_modus}"],
                 "berichte": [bericht],
                 "nebenlaeufe": {},
