@@ -169,7 +169,8 @@
 
   async function axeBefunde(liste) {
     if (typeof window.axe === "undefined") throw new Error("axe.min.js ist nicht geladen");
-    const ergebnis = await window.axe.run(document, {
+    // Der Hinweis „Entwicklungsmodus“ des Portal-SDK erscheint nur bei make dev, nie im Betrieb
+    const ergebnis = await window.axe.run({ include: [["html"]], exclude: [[".dev-banner"]] }, {
       runOnly: { type: "tag", values: AXE_TAGS },
       resultTypes: ["violations"],
     });

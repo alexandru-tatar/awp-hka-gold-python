@@ -31,8 +31,16 @@ LAUF = {
     "starter": ("Starter", "den Starter", "Im Starter"),
     "seiten": ("Seiten", "die Seitenprüfung", "In der Seitenprüfung"),
 }
-MARK = {"passed": "✔", "failed": "✘", "skipped": "○"}
-WORD = {"passed": "bestanden", "failed": "FEHLER", "skipped": "übersprungen"}
+MARK = {"passed": "✔", "failed": "✘", "skipped": "○", "warned": "!"}
+WORD = {"passed": "bestanden", "failed": "FEHLER", "skipped": "übersprungen", "warned": "Warnung"}
+
+# Warnungen bestandener Tests (soll-Regeln der Seitenprüfung): nodeid → Meldungen, siehe warnung()
+WARNUNGEN: dict[str, list[str]] = {}
+
+
+def warnung(nodeid: str, text: str) -> None:
+    """Ein Test besteht, meldet aber eine Warnung; der Bericht zeigt sie mit „!“, der Lauf bleibt grün."""
+    WARNUNGEN.setdefault(nodeid, []).append(text)
 
 
 @dataclass
@@ -45,6 +53,8 @@ class Check:
     failed_cases: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
     skip_reason: str = ""
+    warned_cases: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -127,6 +137,12 @@ class Pruefbericht:
             check.outcome = "failed"
             check.failed_cases.append(case)
             check.messages.append(first_line(report.longrepr))
+        elif report.passed and report.when == "call" and report.nodeid in WARNUNGEN:
+            if check.outcome in ("passed", "skipped"):
+                check.outcome = "warned"
+            for text in WARNUNGEN[report.nodeid]:
+                check.warned_cases.append(case)
+                check.warnings.append(short(text, WIDTH - 12))
         elif report.skipped and check.outcome == "passed" and report.when in ("setup", "call"):
             check.outcome = "skipped"
             reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else ""
@@ -165,7 +181,7 @@ class Pruefbericht:
         for key in self.order:
             by_area[self.checks[key].bereich].append(self.checks[key])
         for number, (area, checks) in enumerate(by_area.items(), start=1):
-            done = sum(c.outcome == "passed" for c in checks)
+            done = sum(c.outcome in ("passed", "warned") for c in checks)
             add("")
             add(f" {number}. {area}  ({done}/{len(checks)})", bold=True)
             for c in checks:
@@ -178,6 +194,8 @@ class Pruefbericht:
                         add(f"       → {('[' + case + '] ') if case else ''}{message}", red=True)
                 elif c.outcome == "skipped":
                     add(f"       → übersprungen: {short(c.skip_reason, WIDTH - 22)}", yellow=True)
+                for case, message in zip(c.warned_cases, c.warnings, strict=False):
+                    add(f"       ! {('[' + case + '] ') if case else ''}Warnung: {message}", yellow=True)
 
         add("")
         add(single)
@@ -185,12 +203,15 @@ class Pruefbericht:
         add(single)
         failed = [c for c in self.checks.values() if c.outcome == "failed"]
         skipped = [c for c in self.checks.values() if c.outcome == "skipped"]
+        warned = sum(len(c.warnings) for c in self.checks.values())
         cases = sum(c.cases for c in self.checks.values())
         seconds = f"{time.time() - self.started:.2f}".replace(".", ",")
         verdict = "NICHT BESTANDEN" if failed else "BESTANDEN"
         add(
             f" Gesamtergebnis: {verdict}  ·  {len(self.checks)} Prüfungen ({cases} Einzelfälle)  ·  "
-            f"{len(failed)} Fehler  ·  {len(skipped)} übersprungen  ·  {seconds} s",
+            f"{len(failed)} Fehler  ·  {len(skipped)} übersprungen  ·  "
+            + (f"{warned} Warnungen  ·  " if warned else "")
+            + f"{seconds} s",
             bold=True,
             **({"red": True} if failed else {"green": True}),
         )
@@ -214,7 +235,8 @@ class Pruefbericht:
             out.append(
                 (f"   {im} geprüft: {covered} von {len(rules)}. Die übrigen prüfen Pipeline oder Prüfskript.", {})
             )
-            out.append(("   Stand: ✔ bestanden · ✘ Fehler · ○ übersprungen · – hier nicht prüfbar", {}))
+            warnung_ = " · ! Warnung" if self.regel_modus == "seiten" else ""
+            out.append((f"   Stand: ✔ bestanden · ✘ Fehler{warnung_} · ○ übersprungen · – hier nicht prüfbar", {}))
         current = None
         for rule in rules:
             if rule.skill != current:
@@ -241,6 +263,8 @@ class Pruefbericht:
             return None
         if any(c.outcome == "failed" and self.blames(c, rule.id) for c in related):
             return "failed"
+        if any(c.warnings for c in related):
+            return "warned"
         if all(c.outcome == "skipped" for c in related):
             return "skipped"
         return "passed"
@@ -253,7 +277,8 @@ class Pruefbericht:
 
     @staticmethod
     def style(outcome: str | None) -> dict:
-        return {"passed": {"green": True}, "failed": {"red": True}, "skipped": {"yellow": True}}.get(outcome, {})
+        gelb = {"yellow": True}
+        return {"passed": {"green": True}, "failed": {"red": True}, "skipped": gelb, "warned": gelb}.get(outcome, {})
 
     def summary(self, lines: list[tuple[str, dict]]) -> dict:
         checks = list(self.checks.values())
@@ -267,6 +292,7 @@ class Pruefbericht:
             "einzelfaelle": sum(c.cases for c in checks),
             "fehler": fehler,
             "uebersprungen": sum(c.outcome == "skipped" for c in checks),
+            "warnungen": sum(len(c.warnings) for c in checks),
             "regeln": {r.id: self.rule_outcome(r) for r in load_rules()},
             "bericht": [text for text, _ in lines],
         }

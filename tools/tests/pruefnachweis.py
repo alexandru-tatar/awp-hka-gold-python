@@ -128,6 +128,7 @@ def lauf_zeile(b: dict) -> str:
     return (
         f"{b['ergebnis']} · {b['pruefungen']} Prüfungen ({b['einzelfaelle']} Einzelfälle) · "
         f"{b['fehler']} Fehler · {b['uebersprungen']} übersprungen"
+        + (f" · {b['warnungen']} Warnungen" if b.get("warnungen") else "")
     )
 
 
@@ -163,14 +164,23 @@ def bewerte(beleg, ctx: dict) -> tuple[bool, str]:
     if beleg == "regeln":
         if not starter:
             return False, "Skills stimmig; Einhaltung im Starter nur mit make check-starter"
-        regeln = starter["regeln"]
-        geprueft = [r for r, o in regeln.items() if o in ("passed", "failed")]
+        # Starter und Seitenprüfung zusammen: Fehler vor Warnung vor bestanden
+        rang = {"failed": 3, "warned": 2, "passed": 1}
+        regeln = dict(starter["regeln"])
+        for b in ctx["berichte"]:
+            if b["art"] == "seiten":
+                for r, o in b["regeln"].items():
+                    if rang.get(o, 0) > rang.get(regeln.get(r), 0):
+                        regeln[r] = o
+        geprueft = [r for r, o in regeln.items() if o in rang]
         fehler = [r for r, o in regeln.items() if o == "failed"]
+        warnungen = [r for r, o in regeln.items() if o == "warned"]
         if fehler:
             return False, f"✘ Fehler bei {', '.join(fehler)}"
+        hinweis = f"; Warnung bei {', '.join(warnungen)}" if warnungen else ""
         return (
             False,
-            f"teilweise automatisch: {len(geprueft)} von {len(regeln)} Einzelregeln bestanden; "
+            f"teilweise automatisch: {len(geprueft)} von {len(regeln)} Einzelregeln bestanden{hinweis}; "
             "übrige prüft der Reviewer",
         )
 
