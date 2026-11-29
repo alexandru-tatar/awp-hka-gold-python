@@ -27,7 +27,7 @@ def erwartet(pull_request_zeile: str) -> list[str]:
     ]
 
 
-def kontext(pull_request: str | None = None, commit: str | None = "abc1234") -> dict:
+def kontext(pull_request: str | None = None, commit: str | None = "abc1234", sauber: bool = True) -> dict:
     return {
         "titel": "Gesamt",
         "befehle": ["make check"],
@@ -35,7 +35,7 @@ def kontext(pull_request: str | None = None, commit: str | None = "abc1234") -> 
         "nebenlaeufe": {},
         "zeit": dt.datetime(2026, 11, 24, 15, 0),
         "datei": "build/pruefberichte/pruefnachweis-2026-11-24_15-00-00.md",
-        "git": {"stand": f"{commit} (sauber)", "commit": commit, "commits": None, "basis": None},
+        "git": {"stand": f"{commit} (sauber)", "commit": commit, "commits": None, "basis": None, "sauber": sauber},
         "ci": {"ci": pull_request is not None, "lauf": None, "pull_request": pull_request},
     }
 
@@ -58,3 +58,27 @@ def test_nachweis_ohne_offen_platzhalter_und_mit_block():
     assert "[OFFEN]" not in "\n".join(konsole)
     assert "\n".join(["```text", *erwartet("Pull Request: (Commit abc1234)"), "```"]) in markdown
     assert "legt der Reviewer als Kommentar im Jira-Ticket an" in markdown
+
+
+def test_ohne_jira_ticket_gehoert_der_nachweis_in_den_pull_request():
+    markdown, _, _ = pruefnachweis.render(kontext())
+    assert "ohne Jira-Ticket als Kommentar im Pull Request" in markdown
+
+
+def test_lokaler_lauf_verweist_auf_den_nachweis_der_pipeline():
+    markdown, konsole, _ = pruefnachweis.render(kontext())
+    assert "Lokaler Lauf: nur Selbsttest, nicht kopieren" in markdown
+    assert "Lokaler Lauf: nur Selbsttest, nicht kopieren" in "\n".join(konsole)
+    assert "Achtung" not in markdown
+
+
+def test_lokaler_lauf_mit_nicht_committeten_aenderungen_warnt():
+    markdown, konsole, _ = pruefnachweis.render(kontext(sauber=False))
+    assert "noch nicht committete Änderungen" in markdown
+    assert "noch nicht committete Änderungen" in "\n".join(konsole)
+
+
+def test_pipeline_ohne_hinweis_auf_lokalen_lauf():
+    markdown, _, _ = pruefnachweis.render(kontext(pull_request=PR, sauber=False))
+    assert "Lokaler Lauf" not in markdown
+    assert "Achtung" not in markdown

@@ -105,6 +105,7 @@ def git_info() -> dict:
         "commit": commit,
         "commits": None if log is None else [s for s in log.split("\n") if s],
         "basis": basis,
+        "sauber": sauber,
     }
 
 
@@ -217,6 +218,29 @@ def vorlage_b(ctx: dict) -> list[str]:
     ]
 
 
+def hinweise(ctx: dict) -> list[str]:
+    """Absätze unter „Prüfnachweis (Vorlage B)“: wohin der Nachweis gehört und welcher Lauf zählt.
+
+    Ohne Jira-Ticket gehört der Nachweis in den Pull Request. Ein lokaler Lauf ist nur ein Selbsttest:
+    maßgeblich ist der Nachweis der Pipeline zum Pull Request (Commit und Link stimmen dort immer).
+    """
+    zeilen = [
+        "Den Prüfnachweis legt der Reviewer als Kommentar im Jira-Ticket an, ohne Jira-Ticket als Kommentar im "
+        "Pull Request: Block kopieren, je Akzeptanzkriterium eine Zeile schreiben und die übrigen Zeilen ausfüllen.",
+    ]
+    if not ctx["ci"]["ci"]:
+        zeilen.append(
+            "Lokaler Lauf: nur Selbsttest, nicht kopieren. Maßgeblich ist der Nachweis der Pipeline zum Pull Request "
+            "(Checks → Prüfung → Summary)."
+        )
+        if ctx["git"].get("sauber") is False:
+            zeilen.append(
+                "Achtung: Es gibt noch nicht committete Änderungen. Der Commit oben ist nicht der Stand, "
+                "der in den Pull Request kommt."
+            )
+    return zeilen
+
+
 def render(ctx: dict) -> tuple[str, list[str], bool]:
     """Erzeugt Markdown (Datei) und Textzeilen (Konsole).
 
@@ -246,11 +270,8 @@ def render(ctx: dict) -> tuple[str, list[str], bool]:
     md.append("")
 
     md += ["## 1. Prüfnachweis (Vorlage B)", ""]
-    md += [
-        "Den Prüfnachweis legt der Reviewer als Kommentar im Jira-Ticket an: Block kopieren, "
-        "je Akzeptanzkriterium eine Zeile schreiben und die übrigen Zeilen ausfüllen.",
-        "",
-    ]
+    for zeile in hinweise(ctx):
+        md += [zeile, ""]
     md += ["```text", *block, "```", ""]
 
     md += ["## 2. Checkliste Code-Review", ""]
@@ -282,8 +303,9 @@ def render(ctx: dict) -> tuple[str, list[str], bool]:
         nummer += 1
         md += [f"## {nummer}. {b['titel']}", "", "```text", *b["bericht"], "```", ""]
 
-    konsole = ["", " Prüfnachweis (Vorlage B) – in den Jira-Kommentar kopieren", " " + "─" * 60]
+    konsole = ["", " Prüfnachweis (Vorlage B) – für den Kommentar im Ticket oder Pull Request", " " + "─" * 60]
     konsole += [f" {z}" for z in block]
+    konsole += [f" {z}" for z in hinweise(ctx)[1:]]
     konsole += ["", " Checkliste Code-Review ([x] automatisch belegt)"]
     for abschnitt, punkte in liste:
         konsole.append(f"   {abschnitt}")

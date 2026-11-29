@@ -87,7 +87,7 @@ Getrennt von den Tests der App in `tests/`. Sie laufen nicht mit `make test`.
 
 Jeder Befehl gibt einen deutschen Prüfbericht aus (Prüfbereiche, jede Prüfung mit Ergebnis und betroffenen Einzelregeln, alle 40 Einzelregeln mit Stand, Gesamtergebnis) und speichert ihn im Aufbau der Confluence-Vorlage [„Vorlage: User Story, Akzeptanzkriterien und Prüfnachweis“](https://hka-awp.atlassian.net/wiki/spaces/HKA/pages/19922945):
 
-1. **Prüfnachweis (Vorlage B)**: Block im Format der Vorlage. Pull Request (nur in der Pipeline) und Commit sind eingetragen. Den Prüfnachweis legt der Reviewer als Kommentar im Jira-Ticket an und füllt die übrigen Zeilen aus.
+1. **Prüfnachweis (Vorlage B)**: Block im Format der Vorlage. Pull Request (nur in der Pipeline) und Commit sind eingetragen. Den Prüfnachweis legt der Reviewer als Kommentar im Jira-Ticket an, ohne Jira-Ticket als Kommentar im Pull Request, und füllt die übrigen Zeilen aus. Maßgeblich ist der Nachweis der Pipeline zum Pull Request; ein lokaler Lauf ist nur ein Selbsttest (Commit vor dem eigenen Commit, ohne Link).
 2. **Checkliste Code-Review**: `[x]`, wenn der Lauf den Punkt vollständig belegt (Tests, Lint, Secrets, Login, Ticket-ID in den Commits), sonst `[ ]` mit Hinweis.
 3. Ergebnis der Läufe, danach die Prüfberichte im Detail.
 
