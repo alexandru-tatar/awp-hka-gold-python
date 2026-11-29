@@ -41,8 +41,10 @@ sdk-update: ## Portal-Bibliothek (platform_sdk/) durch die freigegebene Kopie er
 	uv run python -m platform_sdk.verify_tree
 	@echo "platform_sdk/ ist jetzt Version $$(cat platform_sdk/VERSION)."
 
+# BROWSER_FLAGS=--with-deps installiert zusätzlich die Systembibliotheken (Pipeline, Dev Container; braucht sudo)
+BROWSER_FLAGS ?=
 browser: ## Chromium für die Seitenprüfung laden (einmal je Rechner, etwa 280 MB)
-	uv run playwright install --only-shell chromium
+	uv run playwright install $(BROWSER_FLAGS) --only-shell chromium
 
 # Läuft auch nach einem Fehler weiter, damit der Prüfnachweis (Vorlage B, Checkliste Code-Review) immer entsteht.
 check: ## alle Selbsttests, make lint und make test; schreibt build/pruefberichte/pruefnachweis-aktuell.md

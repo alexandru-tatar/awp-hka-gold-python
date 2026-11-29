@@ -2,7 +2,8 @@
 # Verwaltete Datei: nicht verändern (sonst PF-108). In JavaScript- und Python-Golden-Master gleich.
 #
 # Der Job heißt "check". Diesen Namen trägt der Branchschutz auf main als Pflicht-Check ein.
-# Ablauf: Code holen, Secret-Scan (Gitleaks), make check (Selbsttests, make lint, make test, Prüfnachweis),
+# Ablauf: Code holen, Secret-Scan (Gitleaks), Browser für die Seitenprüfung,
+# make check (Selbsttests, Seitenprüfung, make lint, make test, Prüfnachweis),
 # Zusammenfassung und Prüfberichte als Artefakt. Beschreibung: docs/pipeline.md
 
 name: Prüfung
@@ -130,6 +131,18 @@ jobs:
       - name: Abhängigkeiten installieren (uv sync)
         if: ${{ steps.sprache.outputs.art == 'python' }}
         run: uv sync
+
+      # Chromium für die Seitenprüfung (make check-seiten, HKA-81). Der Browser liegt im Cache, solange sich die
+      # Lock-Datei nicht ändert (sie legt die Playwright-Version und damit die Chromium-Revision fest).
+      # --with-deps installiert die Systembibliotheken; sie sind nicht im Cache und kommen bei jedem Lauf.
+      - name: Browser-Cache (Playwright)
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ hashFiles(format('{0}/uv.lock', github.event.repository.name), format('{0}/package-lock.json', github.event.repository.name)) }}
+
+      - name: Browser für die Seitenprüfung (make browser)
+        run: make browser BROWSER_FLAGS=--with-deps
 
       - name: make check
         run: make check
