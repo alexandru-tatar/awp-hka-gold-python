@@ -35,6 +35,7 @@ OHNE_BROWSER = "Chromium für Playwright fehlt. Einmal ausführen: make browser"
 OHNE_SEITEN = "keine Seiten: tests/seiten.json fehlt oder ist fehlerhaft (siehe Seitenliste)"
 SPRACHEN = {"de": "de-DE", "en": "en-GB"}
 PRUEFUNGEN = json.loads((SKRIPTE / "pruefungen.json").read_text(encoding="utf-8"))
+NEGATIVFALL = (SKRIPTE / "negativfall.html").read_text(encoding="utf-8")
 # Adressen, die keine Seiten der App sind
 KEINE_SEITE = ("/healthz", "/__dev", "/_sdk/")
 
@@ -319,12 +320,24 @@ def pruefe_zustaende(page: Page, laden, eigene: list[dict], ergebnis: Ergebnis) 
         ergebnis.funde += [(eigener["name"], befund) for befund in befunde(page)]
 
 
-def pruefe(b: Browser, basis: str, fall: Fall) -> Ergebnis:
+def _einbauen(context, url: str, html: str) -> None:
+    """Die Antwort der App für diese Adresse holen und html vor </main> einbauen (Negativfall)."""
+
+    def umleiten(route) -> None:
+        antwort = route.fetch()
+        route.fulfill(response=antwort, body=antwort.text().replace("</main>", html + "</main>", 1))
+
+    context.route(url, umleiten)
+
+
+def pruefe(b: Browser, basis: str, fall: Fall, einbauen: str = "") -> Ergebnis:
     ergebnis = Ergebnis()
     sprache = SPRACHEN[fall.sprache]
     context = b.new_context(locale=sprache, extra_http_headers={"Accept-Language": f"{sprache},{fall.sprache};q=0.9"})
     try:
         _anmelden(context, basis, fall.person)
+        if einbauen:
+            _einbauen(context, basis + fall.pfad, einbauen)
         page = context.new_page()
         antwort = page.goto(basis + fall.pfad, wait_until="load")
         typ = antwort.headers.get("content-type", "") if antwort else ""

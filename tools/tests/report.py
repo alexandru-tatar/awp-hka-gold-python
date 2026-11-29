@@ -84,7 +84,7 @@ def short(text: str, width: int) -> str:
 def first_line(longrepr) -> str:
     crash = getattr(longrepr, "reprcrash", None)
     message = crash.message if crash else str(longrepr)
-    message = message.replace("AssertionError: ", "").strip()
+    message = message.replace("AssertionError: ", "").strip().removeprefix("Failed: ")  # pytest.fail(…)
     line = message.splitlines()[0] if message else "Prüfung fehlgeschlagen"
     if line.startswith("assert "):
         line = "Bedingung nicht erfüllt: " + line.removeprefix("assert ")

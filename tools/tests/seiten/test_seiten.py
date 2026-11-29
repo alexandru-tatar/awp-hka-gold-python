@@ -9,12 +9,16 @@ der Lauf bleibt grün.
 Alle Befunde stehen zusätzlich in build/pruefberichte/seiten-befunde-aktuell.md.
 """
 
+import re
+
 import pruefer
 import pytest
 from common import pruefung
 from report import warnung
 
 FAELLE = pruefer.faelle()
+SEITEN = bool(FAELLE)
+NEGATIV = "Negativfall"
 IDS = [f.id for f in FAELLE]
 if not FAELLE:  # Seitenliste fehlt oder ist fehlerhaft: jede Prüfung einmal übersprungen, Grund im Bericht
     FAELLE = [pytest.param(None, marks=pytest.mark.skip(reason=pruefer.OHNE_SEITEN))]
@@ -25,8 +29,17 @@ if not FAELLE:  # Seitenliste fehlt oder ist fehlerhaft: jede Prüfung einmal ü
 def lauf(browser) -> dict[str, pruefer.Ergebnis]:
     with pruefer.app() as basis:
         ergebnisse = {f.id: pruefer.pruefe(browser, basis, f) for f in FAELLE}
-    pruefer.schreibe_befunde(ergebnisse)
+        # Negativfall (Abnahmekriterium 1): erste Seite mit eingebauten Verstößen, nicht in der Befundliste
+        ergebnisse[NEGATIV] = pruefer.pruefe(browser, basis, FAELLE[0], einbauen=pruefer.NEGATIVFALL)
+    pruefer.schreibe_befunde({k: v for k, v in ergebnisse.items() if k != NEGATIV})
     return ergebnisse
+
+
+def rote_regeln(ergebnis: pruefer.Ergebnis, eintrag: dict) -> list[tuple[str, dict]]:
+    """Die roten Befunde, an denen die Prüfung zu diesem Eintrag aus pruefungen.json scheitert."""
+    regeln = eintrag["regeln"]
+    funde = [(z, b) for z, b in ergebnis.funde if (b["regel"] in regeln if regeln else b["regel"] is None)]
+    return [x for x in funde if x[1]["stufe"] == "rot"]
 
 
 def meldung(funde: list[tuple[str, dict]]) -> str:
@@ -49,6 +62,16 @@ def test_seite_laedt(lauf, fall):
     assert not lauf[fall.id].fehler, lauf[fall.id].fehler
 
 
+@pruefung("Seiten", "Negativfall: fehlendes Label, „OK“ und Kontrast werden rot")
+@pytest.mark.skipif(not SEITEN, reason=pruefer.OHNE_SEITEN)
+def test_negativfall(lauf):
+    ergebnis = lauf[NEGATIV]
+    assert not ergebnis.fehler, ergebnis.fehler
+    erwartet = re.search(r'data-hka-erwartet="([^"]*)"', pruefer.NEGATIVFALL).group(1).split(",")
+    rot = {f"{r}:rot" for e in pruefer.PRUEFUNGEN for _, b in rote_regeln(ergebnis, e) for r in [b["regel"]]}
+    assert rot == set(erwartet), f"rot: {sorted(rot) or 'nichts'}, erwartet {erwartet}"
+
+
 def _pruefung(eintrag: dict):
     regeln = eintrag["regeln"]
 
@@ -59,7 +82,7 @@ def _pruefung(eintrag: dict):
         if ergebnis.fehler:
             pytest.skip("Seite nicht geladen")
         funde = [(z, b) for z, b in ergebnis.funde if (b["regel"] in regeln if regeln else b["regel"] is None)]
-        rot = [x for x in funde if x[1]["stufe"] == "rot"]
+        rot = rote_regeln(ergebnis, eintrag)
         if rot:
             pytest.fail(meldung(rot), pytrace=False)
         if funde:
