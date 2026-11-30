@@ -130,7 +130,7 @@ Die Befehle und ihre Wirkung stehen im [README, Abschnitt „Wartung“](../../R
    sudo docker compose -p app-<slug> -f ~/deploy/app-<slug>/compose.yml -f ~/deploy/app-<slug>/compose.deploy.yml down
    ```
 
-3. **Volume sichern.** Die Daten liegen im Volume `app-<slug>-data`, bei `compose.yml` eventuell in weiteren Volumes. Alle anzeigen: `sudo docker volume ls --filter name=app-<slug>`. Sichern wie in [Kapitel 8](#8-sichern) beschrieben (HKA-85). Die App ist gestoppt, die Sicherung ist also vollständig. **Offen:** Ablageort des Archivs.
+3. **Volume sichern.** Die Daten liegen im Volume `app-<slug>-data`, bei `compose.yml` eventuell in weiteren Volumes. Alle anzeigen: `sudo docker volume ls --filter name=app-<slug>`. Sichern: `sudo hka-app-backup now <slug>` (Kapitel 8). Die App ist gestoppt, die Sicherung ist also vollständig. Die letzte Sicherung bleibt nach der Aufbewahrungsfrist erhalten. **Offen:** Ablageort außerhalb der VM.
 4. **Volume löschen.** Erst wenn die Sicherung geprüft ist:
 
    ```bash
@@ -147,8 +147,24 @@ Den Kurznamen wieder freigeben oder Apps endgültig löschen (`purge`) kann die 
 
 **Zweck:** Daten der App sichern und wiederherstellen.
 
-**Voraussetzungen:** Die App speichert Daten. Im Container ist `/data` neben `/tmp` der einzige beschreibbare Ordner (`DATA_DIR=/data`, siehe `Dockerfile`).
+**Voraussetzungen:** Die App speichert Daten. Im Container ist `/data` neben `/tmp` der einzige beschreibbare Ordner (`DATA_DIR=/data`, siehe `Dockerfile`). Auf der Test-VM ist `hka-app-backup` eingerichtet (Portal-Repository, `extras/compose/vm/backup/README.md`, HKA-85).
 
-**Schritte:**
+**Automatisch:** Jede Nacht um 02:30 Uhr sichert die VM alle Volumes `app-<slug>-data` und `app-<slug>_<name>`. Datenbanken werden mit der Backup-API von SQLite kopiert und mit `PRAGMA integrity_check` geprüft; die App muss dafür nicht gestoppt werden. Ältere Sicherungen werden nach der Aufbewahrungsfrist gelöscht, die neueste bleibt immer. Den Stand je App zeigt das Portal unter `/_portal/status` (Spalte „Sicherung“, nur für platform-admin). Secrets und Daten des Adapters werden nicht gesichert.
 
-<!-- TODO: Schritte ergänzen. Das Repository enthält weder ein Volume noch ein Backup. Geplant: platform.sh volume-backup und volume-restore (claude-proposal/10-platform-ops.md §5 und §6). Eine automatische Sicherung der App-Daten ist laut Spezifikation nicht vorgesehen. Auch die Sicherung der VM ist noch zu klären. -->
+**Schritte (von Hand):**
+
+1. **Sofort sichern:** im Portal unter `/_portal/status` bei der App „Jetzt sichern“, oder auf der VM:
+   ```bash
+   sudo hka-app-backup now <slug>
+   ```
+2. **Prüfen:** `sudo hka-app-backup verify` zeigt je Archiv `Prüfsumme ok` und für jede Datenbank `ok`.
+3. **Wiederherstellen** (nur auf der VM, überschreibt die jetzigen Daten):
+   ```bash
+   sudo hka-app-backup list                          # Lauf aussuchen
+   sudo hka-app-backup restore <slug> [--run <lauf>] # stoppt die App, spielt zurück, prüft, startet die App
+   ```
+   Danach unter `/_portal/status` prüfen, ob die App wieder „in Betrieb“ ist.
+
+**Für die App heißt das:** Alles, was erhalten bleiben soll, gehört nach `DATA_DIR`. Dateien außerhalb von `/data` gehen beim nächsten Deployment verloren und werden nicht gesichert. Nach dem Wiederherstellen startet die App mit der gesicherten Datenbank; neue Migrationen laufen dann wie bei einem Update (README, Abschnitt „Daten und Migrationen“).
+
+**Offen:** Ablage der Archive außerhalb der VM und die Aufbewahrungsfrist passend zu den Löschfristen (HKA-84). Bis dahin liegen die Archive auf der VM unter `/srv/backup/apps`.
