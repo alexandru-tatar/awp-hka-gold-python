@@ -68,6 +68,7 @@ Die App speichert ihre Daten in SQLite: `$DATA_DIR/app.db`, im Container `/data/
 - **Test:** zu jeder Migration ein Test, der eine alte Datenbank migriert und prüft, dass die Daten erhalten bleiben (Vorlage: `tests/test_db.py`).
 - **Doppelte Einträge** verhindert eine `UNIQUE`-Regel, z. B. `UNIQUE (raum, datum, zeitfenster)` gegen Doppelbuchungen, nicht eine Abfrage vorher.
 - **async-Routen:** Datenbankarbeit in eine normale Funktion (`def`) legen und mit `await run_in_threadpool(...)` aufrufen.
+- **Sicherung:** Die Test-VM sichert `/data` jede Nacht und prüft dabei jede Datenbank; den Stand zeigt das Portal unter `/_portal/status`. Sichern und Wiederherstellen von Hand: [Betriebsanleitung, Kapitel 8](docs/betrieb/betriebsanleitung.md#8-sichern).
 
 Regeln für die KI: Skill `portal`, Regel R-PORT-8.
 
