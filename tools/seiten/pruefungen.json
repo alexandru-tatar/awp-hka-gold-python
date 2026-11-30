@@ -1,0 +1,13 @@
+[
+  { "aktiv": true, "bereich": "Barrierefreiheit", "titel": "Kontrast mindestens 4,5 : 1", "regeln": ["R-A11Y-1"] },
+  { "aktiv": false, "bereich": "Barrierefreiheit", "titel": "Bedienbar per Tastatur", "regeln": ["R-A11Y-2"] },
+  { "aktiv": true, "bereich": "Barrierefreiheit", "titel": "Jedes Feld mit sichtbarer Beschriftung (<label>)", "regeln": ["R-A11Y-3"] },
+  { "aktiv": false, "bereich": "Barrierefreiheit", "titel": "Tabellen mit <caption> und scope", "regeln": ["R-A11Y-4"] },
+  { "aktiv": false, "bereich": "Barrierefreiheit", "titel": "Überschriften ohne Sprung", "regeln": ["R-A11Y-5"] },
+  { "aktiv": true, "bereich": "Barrierefreiheit", "titel": "Bilder mit Alternativtext", "regeln": ["R-A11Y-7"] },
+  { "aktiv": false, "bereich": "Barrierefreiheit", "titel": "Weitere Funde von axe-core", "regeln": [] },
+  { "aktiv": true, "bereich": "UI-Regeln", "titel": "Dialog mit zwei Knöpfen, „Abbrechen“ links", "regeln": ["R-UI-2"] },
+  { "aktiv": true, "bereich": "UI-Regeln", "titel": "Knöpfe nennen die Aktion, nie „OK“ oder „Ja“", "regeln": ["R-UI-3"] },
+  { "aktiv": false, "bereich": "UI-Regeln", "titel": "Pflichtfelder mit „(Pflichtfeld)“ (soll)", "regeln": ["R-UI-4"] },
+  { "aktiv": false, "bereich": "UI-Regeln", "titel": "Knöpfe mit den Klassen des Portals (soll)", "regeln": ["R-DES-5"] }
+]

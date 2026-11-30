@@ -19,9 +19,10 @@ Die Pipeline prüft nur. Sie spielt nichts auf einen Server ein.
 Ein Job mit dem Namen `check`. Er ist nur grün, wenn alles besteht:
 
 1. **Secret-Scan** mit Gitleaks über den ganzen Verlauf des Zweigs.
-2. **`make check`** mit `CHECK_DOCKER=1`: Selbsttests der Skills und des Starters (mit Container), `make lint` und `make test`.
+2. **Browser für die Seitenprüfung:** Chromium aus dem Cache oder neu geladen (`make browser BROWSER_FLAGS=--with-deps`, mit den Systembibliotheken). Der Cache gilt, solange sich die Lock-Datei nicht ändert.
+3. **`make check`** mit `CHECK_DOCKER=1`: Selbsttests der Skills und des Starters (mit Container), Seitenprüfung im Browser (`make check-seiten`), `make lint` und `make test`.
 
-Beide Schritte laufen immer zu Ende, auch wenn einer rot ist. So entsteht der Prüfnachweis auch bei einem Fehler.
+Secret-Scan und `make check` laufen immer zu Ende, auch wenn einer rot ist. So entsteht der Prüfnachweis auch bei einem Fehler.
 
 ## Wo das Ergebnis steht
 
@@ -40,5 +41,6 @@ Die Selbsttests vergleichen den Golden Master mit dem anderen Golden Master und 
 
 1. Öffnen Sie den Lauf und den roten Schritt.
 2. Führen Sie lokal `make check` aus. Mit `CHECK_DOCKER=1 make check` läuft auch der Container-Test. Das Ergebnis ist dasselbe wie in der Pipeline.
-3. Meldet Gitleaks ein Geheimnis: Löschen Sie es nicht nur aus der Datei. Widerrufen Sie es und tauschen Sie es aus (Skill `secrets`, Regel R-SEC-4).
-4. Schalten Sie die Prüfung nicht ab und ändern Sie `.github/workflows/` nicht.
+3. Ist die Seitenprüfung rot: Der Prüfbericht nennt Seite, Sprache, Regel-ID und Element; alle Befunde stehen im Artefakt in `seiten-befunde-aktuell.md`. Lokal: `make check-seiten` (einmal vorher `make browser`). Beheben Sie den Befund. Nur wenn das nicht geht: Ausnahme mit Begründung in `tests/seiten.json` (README, „Seitenprüfung im Browser“).
+4. Meldet Gitleaks ein Geheimnis: Löschen Sie es nicht nur aus der Datei. Widerrufen Sie es und tauschen Sie es aus (Skill `secrets`, Regel R-SEC-4).
+5. Schalten Sie die Prüfung nicht ab und ändern Sie `.github/workflows/` nicht.

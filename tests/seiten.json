@@ -1,0 +1,6 @@
+{
+  "seiten": [
+    { "pfad": "/", "personen": ["student-test", "student-empty"] }
+  ],
+  "keine_seiten": {}
+}

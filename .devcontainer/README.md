@@ -45,7 +45,7 @@ cd awp-hka-gold-python
 ## DevContainer starten
 
 1. Stellen Sie sicher, dass Docker läuft. Wählen Sie im geöffneten Projekt **Ansicht → Befehlspalette → Dev Containers: Reopen in Container**. Verwenden Sie die vorhandene Konfiguration.
-2. Warten Sie auf die Einrichtung: Das Image wird geladen und `uv` wird in Version 0.11.0 installiert; anschließend richtet `uv sync --locked` die Projektpakete aus `uv.lock` einschließlich der Entwicklungswerkzeuge ein. Beim ersten Start kann das mehrere Minuten dauern. Die virtuelle Python-Umgebung liegt in `.venv` und wird von VS Code verwendet.
+2. Warten Sie auf die Einrichtung: Das Image wird geladen und `uv` wird in Version 0.11.0 installiert; anschließend richtet `uv sync --locked` die Projektpakete aus `uv.lock` einschließlich der Entwicklungswerkzeuge ein. Danach lädt `make browser` Chromium für die Seitenprüfung (`make check-seiten`) samt Systembibliotheken. Beim ersten Start kann das mehrere Minuten dauern. Die virtuelle Python-Umgebung liegt in `.venv` und wird von VS Code verwendet.
 3. Sobald die Verbindungsanzeige unten links den DevContainer zeigt, öffnen Sie **Terminal → Neues Terminal**. Dieses Terminal läuft im Container im Projektordner.
 
 Die Befehlsnamen können je nach Anzeigesprache übersetzt sein.

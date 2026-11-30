@@ -101,6 +101,13 @@ def test_make_befehle():
     assert {"dev", "start", "test", "lint", "docker", "lock", "sdk-update"} <= make_targets()
 
 
+@pruefung("Aufbau", "Seitenprüfung: make browser, make check-seiten, Teil von make check")
+def test_make_seitenpruefung():
+    assert {"browser", "check-seiten"} <= make_targets()
+    check = re.search(r"^check:.*?(?=^\S)", (ROOT / "Makefile").read_text(encoding="utf-8"), re.M | re.S)
+    assert check and "check-seiten" in check.group(0), "make check ruft check-seiten nicht auf"
+
+
 @pruefung("Aufbau", "Keine .env-Datei im Repository", "R-SEC-1")
 def test_keine_env_datei_im_repository():
     assert not list(ROOT.glob(".env*"))
@@ -145,7 +152,7 @@ def test_keine_verbotenen_abhaengigkeiten():
 @pruefung("Abhängigkeiten und Lint", "Testwerkzeuge nur in der dev-Gruppe")
 def test_testwerkzeuge_nur_in_dev():
     names = {re.split(r"[\[<>=~ ]", d)[0].lower() for d in pyproject()["project"]["dependencies"]}
-    assert not names & {"pytest", "ruff", "httpx2"}
+    assert not names & {"pytest", "ruff", "httpx2", "playwright"}
 
 
 @pruefung(

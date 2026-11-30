@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>button, input, select, textarea { min-height: 44px; min-width: 44px; }</style>
+  <meta name="hka-erwartet" content="">
+  <title>Example without violations</title>
+</head>
+<body>
+<main>
+<h1>Send a request</h1>
+<form method="post">
+  <label for="subject">Subject <span class="field__required">(required)</span></label>
+  <input id="subject" name="subject" required>
+  <div class="actions"><button type="submit" class="btn btn--primary">Send</button></div>
+</form>
+<dialog id="delete" aria-labelledby="delete-title" open>
+  <form method="dialog">
+    <h2 id="delete-title">Delete request?</h2>
+    <div class="dialog__actions">
+      <button value="cancel" class="btn btn--secondary">Cancel</button>
+      <button value="confirm" class="btn btn--primary">Delete</button>
+    </div>
+  </form>
+</dialog>
+</main>
+</body>
+</html>

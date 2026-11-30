@@ -5,7 +5,7 @@ Der automatische Lauf füllt aus, was er belegen kann (Datum, Commit, Prüfweg, 
 Regeln, Commit-Nachrichten). Alles andere bleibt [OFFEN] oder [ ] und prüft der Reviewer.
 
 Aufruf:
-  make check-skills / make check-starter  →  report.py schreibt den Bericht eines Selbsttests
+  make check-skills / check-starter / check-seiten  →  report.py schreibt den Bericht eines Laufs
   make check                              →  python tools/tests/pruefnachweis.py (gemeinsamer Nachweis)
 
 In der Pipeline (GitHub Actions) stehen Link zum Lauf und zum Pull Request automatisch im Nachweis.
@@ -31,6 +31,7 @@ TICKET_RE = re.compile(r"^HKA-\d+\b")
 LAEUFE = [
     ("skills", "make check-skills", "Selbsttest Skills"),
     ("starter", "make check-starter", "Selbsttest Starter"),
+    ("seiten", "make check-seiten", "Seitenprüfung"),
 ]
 NEBENLAEUFE = [("lint", "make lint"), ("test", "make test")]
 
@@ -127,6 +128,7 @@ def lauf_zeile(b: dict) -> str:
     return (
         f"{b['ergebnis']} · {b['pruefungen']} Prüfungen ({b['einzelfaelle']} Einzelfälle) · "
         f"{b['fehler']} Fehler · {b['uebersprungen']} übersprungen"
+        + (f" · {b['warnungen']} Warnungen" if b.get("warnungen") else "")
     )
 
 
@@ -162,14 +164,23 @@ def bewerte(beleg, ctx: dict) -> tuple[bool, str]:
     if beleg == "regeln":
         if not starter:
             return False, "Skills stimmig; Einhaltung im Starter nur mit make check-starter"
-        regeln = starter["regeln"]
-        geprueft = [r for r, o in regeln.items() if o in ("passed", "failed")]
+        # Starter und Seitenprüfung zusammen: Fehler vor Warnung vor bestanden
+        rang = {"failed": 3, "warned": 2, "passed": 1}
+        regeln = dict(starter["regeln"])
+        for b in ctx["berichte"]:
+            if b["art"] == "seiten":
+                for r, o in b["regeln"].items():
+                    if rang.get(o, 0) > rang.get(regeln.get(r), 0):
+                        regeln[r] = o
+        geprueft = [r for r, o in regeln.items() if o in rang]
         fehler = [r for r, o in regeln.items() if o == "failed"]
+        warnungen = [r for r, o in regeln.items() if o == "warned"]
         if fehler:
             return False, f"✘ Fehler bei {', '.join(fehler)}"
+        hinweis = f"; Warnung bei {', '.join(warnungen)}" if warnungen else ""
         return (
             False,
-            f"teilweise automatisch: {len(geprueft)} von {len(regeln)} Einzelregeln bestanden; "
+            f"teilweise automatisch: {len(geprueft)} von {len(regeln)} Einzelregeln bestanden{hinweis}; "
             "übrige prüft der Reviewer",
         )
 
