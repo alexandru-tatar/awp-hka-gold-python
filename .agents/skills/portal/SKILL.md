@@ -1,6 +1,6 @@
 ---
 name: portal
-description: Verwenden beim Anlegen einer neuen Web-App im Portal und bei Anmeldung (Login), Rollen, Menü, manifest.json, Links und Seitenrahmen, und wenn die App fertig ist und ins Portal soll, zum Beispiel bei „Fertig. Bring sie ins Portal.“ oder beim Pull Request.
+description: Verwenden beim Anlegen einer neuen Web-App im Portal und bei Anmeldung (Login), Rollen, Menü, manifest.json, Links und Seitenrahmen, beim Speichern von Daten (Datenbank, Migration, SQLite), und wenn die App fertig ist und ins Portal soll, zum Beispiel bei „Fertig. Bring sie ins Portal.“ oder beim Pull Request.
 ---
 
 # Portal
@@ -18,6 +18,7 @@ Die App läuft im HKA Portal. Das Portal meldet die Person an, zeichnet den Seit
 | R-PORT-5 | `/healthz` bleibt unverändert; `platform_sdk/` wird nicht verändert. | muss |
 | R-PORT-6 | Die App setzt und liest keine Cookies. | muss |
 | R-PORT-7 | Rollen im Manifest sind die kleinste Gruppe, die die App braucht. | soll |
+| R-PORT-8 | Das Datenbank-Schema ändert sich nur über eine neue, nummerierte Migration; vorhandene Migrationen und Daten bleiben erhalten. | muss |
 
 ## So geht es im Python-Starter
 
@@ -31,7 +32,11 @@ Die App läuft im HKA Portal. Das Portal meldet die Person an, zeichnet den Seit
 8. **Unverändert lassen:** `/healthz` und den Ordner `platform_sdk/`.
 9. **Keine Cookies:** Die App setzt und liest keine. Kein `response.set_cookie(...)`, kein `request.cookies`, keine `SessionMiddleware`. Zustand liegt auf dem Server, nicht beim Browser.
 10. **Keine Login-Bibliotheken:** zum Beispiel `jwt` (PyJWT), `python-jose`, `authlib`, `passlib`, `bcrypt`, `itsdangerous`, `fastapi-login`, `fastapi-users`. PyJWT steht in den Abhängigkeiten nur für `platform_sdk/`.
-11. **Dateien des Starters behalten:** Schreiben Sie die erste Seite in die vorhandene Vorlage `src/app/templates/page.html` und die Routen in `src/app/views.py`. Weitere Seiten legen Sie als neue Dateien daneben an. Benennen oder löschen Sie `src/app/main.py`, `src/app/views.py`, `src/app/templates/page.html`, `src/app/static/app.css` und `tests/test_app.py` nicht. Der Selbsttest und die Pipeline erwarten diese Dateien.
+11. **Dateien des Starters behalten:** Schreiben Sie die erste Seite in die vorhandene Vorlage `src/app/templates/page.html` und die Routen in `src/app/views.py`. Weitere Seiten legen Sie als neue Dateien daneben an. Benennen oder löschen Sie `src/app/main.py`, `src/app/views.py`, `src/app/db.py`, `src/app/templates/page.html`, `src/app/static/app.css`, `tests/test_app.py` und `tests/test_db.py` nicht. Der Selbsttest und die Pipeline erwarten diese Dateien. In `src/app/db.py` ergänzen Sie nur `MIGRATIONS`.
+12. **Daten speichern:** Daten liegen in SQLite unter `DATA_DIR`. Öffnen Sie die Datenbank nur mit `db.connect()` aus `src/app/db.py`. Die Datei stellt WAL, `busy_timeout` und Fremdschlüssel selbst ein. Ändern Sie das Schema nur mit einem neuen Eintrag am Ende von `MIGRATIONS`. Vorhandene Einträge ändern oder löschen Sie nie. Nehmen Sie bevorzugt `ADD COLUMN` und neue Tabellen. Eine Tabelle neu aufbauen ist nur im Ausnahmefall erlaubt. Zu jeder Migration gehört ein Test mit einer alten Datenbank, wie in `tests/test_db.py`.
+13. **Kurze Transaktionen:** Ein Block `with db.connect()` ist eine Transaktion. Halten Sie ihn kurz und schachteln Sie keine Blöcke ineinander. Rufen Sie darin keine Schnittstelle auf. Doppelte Einträge verhindert eine `UNIQUE`-Regel in der Datenbank, keine Abfrage vorher.
+14. **Datenbank in async-Routen:** Die Datenbankarbeit steht in einer normalen Funktion (`def`). Die Route ruft sie mit `await run_in_threadpool(...)` auf. Sonst müssen alle anderen Anfragen warten.
+15. **Wenig personenbezogene Daten:** Speichern Sie nur, was die App wirklich braucht. Für die Person reicht meist `user.sub`. Den Namen holen Sie beim Anzeigen aus `portal.user`.
 
 ```python
 # src/app/main.py
@@ -63,6 +68,54 @@ def build_router(portal):
     @router.get("/", response_class=HTMLResponse, dependencies=[Depends(portal.requires("student"))])
     async def home(user: User = Depends(portal.user)):  # einzige Quelle für Name und Rollen
         ...
+
+    return router
+```
+
+```python
+# src/app/db.py (Ausschnitt): nur hinten anhängen, nie ändern
+MIGRATIONS = (
+    "CREATE TABLE buchung (id INTEGER PRIMARY KEY, person TEXT NOT NULL, raum TEXT NOT NULL, datum TEXT NOT NULL)",
+    "ALTER TABLE buchung ADD COLUMN zeitfenster TEXT NOT NULL DEFAULT ''",
+    "CREATE UNIQUE INDEX buchung_einmalig ON buchung (raum, datum, zeitfenster)",
+)
+```
+
+```python
+# src/app/views.py (Ausschnitt): Datenbank in einer normalen Funktion, kurze Transaktion
+import sqlite3
+
+from fastapi import Depends, Form
+from fastapi.responses import RedirectResponse
+from platform_sdk import User
+from starlette.concurrency import run_in_threadpool
+
+from . import db
+
+
+def buchen(person: str, raum: str, datum: str, zeitfenster: str) -> bool:
+    """False, wenn das Zeitfenster schon vergeben ist (UNIQUE-Regel)."""
+    try:
+        with db.connect() as conn:
+            conn.execute(
+                "INSERT INTO buchung (person, raum, datum, zeitfenster) VALUES (?, ?, ?, ?)",
+                (person, raum, datum, zeitfenster),
+            )
+    except sqlite3.IntegrityError:
+        return False
+    return True
+
+
+def build_router(portal):
+    router = portal.router()
+
+    @router.post("/buchen")
+    async def buchung_anlegen(
+        raum: str = Form(), datum: str = Form(), zeitfenster: str = Form(), user: User = Depends(portal.user)
+    ):
+        if not await run_in_threadpool(buchen, user.sub, raum, datum, zeitfenster):
+            ...  # Seite mit der Meldung „Das Zeitfenster ist schon gebucht.“ zeigen
+        return RedirectResponse(portal.url("/"), status_code=303)
 
     return router
 ```
@@ -116,6 +169,12 @@ Quelle ist `schemas/manifest.schema.json` im Portal. Weicht dieser Text davon ab
 | eine Datei in `platform_sdk/` bearbeitet | `platform_sdk/` unverändert lassen |
 | `response.set_cookie("theme", "dark")` | Einstellungen auf dem Server speichern oder weglassen |
 | App für Noten mit den Rollen „Studierende“ und „Mitarbeitende“ | `"roles": ["student"]` |
+| vorhandene Migration umgeschrieben oder Schema von Hand geändert | neuer Eintrag am Ende von `MIGRATIONS`, dazu ein Test mit alter Datenbank |
+| `DROP TABLE` und neu anlegen, um eine Spalte zu ergänzen | `ALTER TABLE buchung ADD COLUMN zeitfenster TEXT NOT NULL DEFAULT ''` |
+| erst mit `SELECT` prüfen, ob der Raum frei ist, dann `INSERT` | `UNIQUE (raum, datum, zeitfenster)` und `sqlite3.IntegrityError` abfangen |
+| `with db.connect()` in einem zweiten `with db.connect()` oder um einen Aufruf einer Schnittstelle | ein kurzer Block je Aktion; Schnittstellen vorher aufrufen |
+| `with db.connect()` direkt in einer `async def`-Route | Funktion mit `def`, Aufruf mit `await run_in_threadpool(...)` |
+| Name und E-Mail der Person in jeder Zeile gespeichert | nur `user.sub` speichern, den Namen beim Anzeigen aus `portal.user` |
 
 ## Prüfungen, die das absichern
 
@@ -130,6 +189,7 @@ A = automatisch, H = halbautomatisch (eine Person bestätigt), M = manuell (eine
 | R-PORT-5 | A (`ci`: Prüfsumme, Routenliste) |
 | R-PORT-6 | A (`konf`) |
 | R-PORT-7 | M (`prf`) |
+| R-PORT-8 | A (`test`: Beispieltest migriert eine alte Datenbank; `ci`: Selbsttest Starter) |
 
 ## Vor dem Abschluss
 
@@ -140,5 +200,7 @@ A = automatisch, H = halbautomatisch (eine Person bestätigt), M = manuell (eine
 - [ ] `manifest.json` ist vollständig, die Rollen sind so klein wie möglich
 - [ ] `/healthz` und `platform_sdk/` sind unverändert
 - [ ] Keine Cookies, keine `SessionMiddleware`
-- [ ] Die Dateien des Starters sind noch da, nichts ist umbenannt (`src/app/templates/page.html`, `src/app/views.py`, `tests/test_app.py`)
+- [ ] Die Dateien des Starters sind noch da, nichts ist umbenannt (`src/app/templates/page.html`, `src/app/views.py`, `src/app/db.py`, `tests/test_app.py`, `tests/test_db.py`)
+- [ ] Schema-Änderungen nur als neuer Eintrag am Ende von `MIGRATIONS`, mit Test gegen eine alte Datenbank
+- [ ] Datenbankarbeit in `def`-Funktionen mit kurzem `with db.connect()`; async-Routen rufen sie mit `run_in_threadpool` auf
 - [ ] `make lint` und `make test` laufen ohne Fehler
