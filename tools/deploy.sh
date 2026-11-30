@@ -173,6 +173,19 @@ echo "    Image $IMAGE"
 mkdir -p build/deploy
 BILDER=("$IMAGE")
 
+# Stand für die Statusseite <base>/status (HKA-71): Tag aus der Image-Referenz, Bauzeit und Commit aus den Labels von
+# tools/build-image.sh (HKA-65). Die App sieht keine Labels, deshalb als Umgebungsvariablen beim Start. Nur Werte im
+# erwarteten Format, sonst leer (die Seite zeigt dann "unbekannt"); sie stehen danach in einem Befehl auf der VM.
+label() { docker image inspect -f "{{index .Config.Labels \"$1\"}}" "$IMAGE" 2>/dev/null || true; }
+STAND_TAG=""
+case "${IMAGE##*/}" in *@*) ;; *:*) STAND_TAG="${IMAGE##*:}" ;; esac
+[[ "$STAND_TAG" =~ ^(test|prod)-[0-9]{8}-[0-9]{4}(-[0-9]{1,3})?$ ]] || STAND_TAG=""
+STAND_GEBAUT=$(label org.opencontainers.image.created)
+[[ "$STAND_GEBAUT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$ ]] || STAND_GEBAUT=""
+STAND_COMMIT=$(label org.opencontainers.image.revision)
+[[ "$STAND_COMMIT" =~ ^[0-9a-f]{7,40}(-dirty)?$ ]] || STAND_COMMIT=""
+echo "    $(t "Stand: Tag ${STAND_TAG:-unbekannt}, gebaut ${STAND_GEBAUT:-unbekannt}, Commit ${STAND_COMMIT:-unbekannt}" "State: tag ${STAND_TAG:-unknown}, built ${STAND_GEBAUT:-unknown}, commit ${STAND_COMMIT:-unknown}")"
+
 # ── Optional: compose.yml prüfen und ergänzen ────────────────────────────────
 
 ERGAENZUNG="build/deploy/compose.deploy.yml"
@@ -201,6 +214,9 @@ services:
       PORTAL_API_URL: "$PORTAL_API"
       PORTAL_ADAPTERS_URL: "$PORTAL_ADAPTERS"
       PORTAL_ISSUER: "$PORTAL_ISSUER"
+      PORTAL_IMAGE_TAG: "$STAND_TAG"
+      PORTAL_IMAGE_CREATED: "$STAND_GEBAUT"
+      PORTAL_IMAGE_REVISION: "$STAND_COMMIT"
     networks: [default, portal]
 networks:
   portal:
@@ -296,6 +312,7 @@ ${SUDO}docker run -d --name $NAME --network $PORTAL_NETZ --restart unless-stoppe
   -v $NAME-data:/data \\
   -e PORTAL_ENV=production -e PORTAL_SLUG=$SLUG -e PORTAL_BASE_PATH=/apps/$SLUG \\
   -e PORTAL_API_URL=$PORTAL_API -e PORTAL_ADAPTERS_URL=$PORTAL_ADAPTERS -e PORTAL_ISSUER=$PORTAL_ISSUER \\
+  -e PORTAL_IMAGE_TAG=$STAND_TAG -e PORTAL_IMAGE_CREATED=$STAND_GEBAUT -e PORTAL_IMAGE_REVISION=$STAND_COMMIT \\
   $IMAGE >/dev/null
 EOF
 )

@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import devshim, pages
+from .buildinfo import build_info
 from .adapters import Adapters
 from .adapters.bwsync import connect as bwsync_connect
 from .config import Config
@@ -37,7 +38,7 @@ class Portal:
         return cls(Config.from_env(manifest_path))
 
     def install(self, app: FastAPI) -> None:
-        """Prüfung der Anmeldung vor allen Routen, /healthz, im Entwicklungsmodus die Test-Anmeldung und die
+        """Prüfung der Anmeldung vor allen Routen, /healthz, Statusseite ``<base>/status``, im Entwicklungsmodus die Test-Anmeldung und die
         Standardbehandlung aller Fehler, die die App nicht selbst abfängt (sdk/README.md, „Fehler: Standard“)."""
         app.add_middleware(PortalMiddleware, portal=self)
         app.add_exception_handler(PortalHTTPError, self._error_response)
@@ -47,6 +48,11 @@ class Portal:
         @app.get("/healthz", include_in_schema=False)
         async def healthz() -> JSONResponse:
             return JSONResponse({"status": "ok"})
+
+        @app.get(self.url("/status"), include_in_schema=False)
+        async def status() -> JSONResponse:
+            # Welcher Stand läuft (HKA-71): mit Anmeldung wie jede Seite (R-PORT-2), nur geprüfte Werte, nie die Umgebung
+            return JSONResponse(build_info(self.config.slug), headers={"Cache-Control": "no-store"})
 
         @app.get(self.url(bwsync_connect.SCRIPT), include_in_schema=False)
         async def bwsync_connect_js() -> FileResponse:

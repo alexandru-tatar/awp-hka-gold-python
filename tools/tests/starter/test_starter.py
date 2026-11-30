@@ -683,6 +683,22 @@ def test_make_deploy_uebertraegt_genau_dieses_tag(platzhalter, tmp_path):
     assert "latest" not in platzhalter.log.read_text(encoding="utf-8") + remote
 
 
+@pruefung("Image und Deploy", "make deploy setzt den Stand für die Statusseite (HKA-71)")
+@bash_und_make
+def test_make_deploy_setzt_stand_fuer_statusseite(platzhalter, tmp_path):
+    kopie = deploy_kopie(tmp_path)
+    result = platzhalter.run(
+        "make", "-s", "deploy", "VM=vm.example.invalid",
+        cwd=kopie, OWNER_REPO="hka/selbsttest-app", BAUZEIT="2026-11-25T14:30:00+01:00",
+    )  # fmt: skip
+    assert result.returncode == 0, result.stdout + result.stderr
+    remote = platzhalter.remote.read_text(encoding="utf-8")
+    # Tag aus der Image-Referenz; Bauzeit und Commit aus den Labels (Platzhalter liefern keine, dann leer)
+    assert "-e PORTAL_IMAGE_TAG=test-20261125-1430 " in remote
+    assert "-e PORTAL_IMAGE_CREATED=" in remote
+    assert "-e PORTAL_IMAGE_REVISION=" in remote
+
+
 @pruefung("Image und Deploy", "make deploy mit IMAGE: festes Tag oder Digest, nie latest (AK5)")
 @bash_und_make
 @pytest.mark.parametrize(
