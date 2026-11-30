@@ -57,15 +57,42 @@ volumes:
 
 Härtung und Portal-Einstellungen für `app` setzt das Skript selbst. Es bricht ab bei: `ports`, `privileged`, `network_mode`, `cap_add`, Bind-Mounts (`./ordner:…`), eigenen Netzen und `build` bei anderen Services als `app`.
 
+## Daten und Migrationen
+
+Die App speichert ihre Daten in SQLite: `$DATA_DIR/app.db`, im Container `/data/app.db` im Volume `app-<slug>-data`. Lokal ohne `DATA_DIR` liegt die Datei in `data/` (steht in `.gitignore`).
+
+- **Zugriff:** nur über `db.connect()` aus `src/app/db.py`. Ein `with db.connect() as conn:`-Block ist eine kurze Transaktion: am Ende `commit`, bei einem Fehler `rollback`. Blöcke nicht ineinander schachteln.
+- **Einstellungen:** `db.py` setzt `journal_mode=WAL`, `busy_timeout=5000` und `foreign_keys=ON` selbst.
+- **Schema ändern:** neuen Eintrag am Ende von `MIGRATIONS` anhängen. Die Nummer ist die Position, `PRAGMA user_version` merkt sich den Stand. Beim ersten Öffnen nach dem Start wendet `db.connect()` fehlende Migrationen an, alle in einer Transaktion. Scheitert eine, bleibt der alte Stand. Ist die Datenbank neuer als die App, startet der Zugriff nicht.
+- **Nie** einen vorhandenen Eintrag ändern oder löschen. Bevorzugt `ADD COLUMN` und neue Tabellen; eine Tabelle neu aufbauen nur im Ausnahmefall.
+- **Test:** zu jeder Migration ein Test, der eine alte Datenbank migriert und prüft, dass die Daten erhalten bleiben (Vorlage: `tests/test_db.py`).
+- **Doppelte Einträge** verhindert eine `UNIQUE`-Regel, z. B. `UNIQUE (raum, datum, zeitfenster)` gegen Doppelbuchungen, nicht eine Abfrage vorher.
+- **async-Routen:** Datenbankarbeit in eine normale Funktion (`def`) legen und mit `await run_in_threadpool(...)` aufrufen.
+
+Regeln für die KI: Skill `portal`, Regel R-PORT-8.
+
+## Grenzen
+
+- SQLite passt für **eine App in einem Container** mit vielen kurzen Schreibvorgängen.
+- Nicht für **mehrere Container**, die dieselbe Datenbank nutzen.
+- Nicht für **große Dateien**. Dateien gehören nach bwSync&Share (`portal.adapters.bwsync`), nicht in die Datenbank.
+- **Personenbezogene Daten so wenig wie möglich:** meist reicht `user.sub`; Name und E-Mail kommen beim Anzeigen aus `portal.user`.
+
+## Stilllegen
+
+Wird die App nicht mehr gebraucht: aus dem Portal entfernen, Container stoppen und löschen, Volume sichern, Volume löschen, Archiv nach Ablauf der Frist löschen. Die Schritte stehen in der [Betriebsanleitung, Kapitel 7](docs/betrieb/betriebsanleitung.md#7-beenden). Wer entscheidet und welche Frist gilt, ist noch offen.
+
 ## Aufbau
 
 ```text
 manifest.json          Name, Menü, Rollen, Schnittstellen-Rechte der App
 src/app/main.py        App-Gerüst (nicht ändern)
 src/app/views.py       Seiten der App
+src/app/db.py          Datenbank (SQLite) und MIGRATIONS; nur MIGRATIONS ergänzen
 src/app/templates/     Jinja2-Vorlagen (nur Seiteninhalt)
 src/app/static/app.css eigenes CSS (nur Variablen des Portals)
-tests/                 Tests (pytest)
+tests/                 Tests (pytest), tests/test_db.py: Migration mit alter Datenbank
+data/                  lokale Daten ohne DATA_DIR (nicht im Repository)
 platform_sdk/          Portal-Bibliothek (verwaltet, nicht ändern; vorläufige Fassung 1.2.1-dev)
 .agents/skills/        Regeln für die KI
 ```
@@ -86,7 +113,7 @@ Getrennt von den Tests der App in `tests/`. Sie laufen nicht mit `make test`.
 | `make check-starter` | Aufbau, Manifest, Abhängigkeiten, Ruff-Verbote, `Dockerfile`, Gerüst der App, Vorlagen und CSS, 401 auf jeder Route, Portal-Bibliothek, Image-Tag und Deploy (mit Platzhaltern für `docker`, `ssh`, `scp`), Gleichlauf mit `awp-hka-gold-js`. Mit `CHECK_DOCKER=1` zusätzlich Container bauen und starten, dazu zwei Images in derselben Minute |
 | `make check` | beide Selbsttests, dazu `make lint` und `make test`; schreibt den gemeinsamen Prüfnachweis. Läuft nach einem Fehler weiter, damit der Nachweis immer entsteht |
 
-Jeder Befehl gibt einen deutschen Prüfbericht aus (Prüfbereiche, jede Prüfung mit Ergebnis und betroffenen Einzelregeln, alle 40 Einzelregeln mit Stand, Gesamtergebnis) und speichert ihn im Aufbau der Confluence-Vorlage [„Vorlage: User Story, Akzeptanzkriterien und Prüfnachweis“](https://hka-awp.atlassian.net/wiki/spaces/HKA/pages/19922945):
+Jeder Befehl gibt einen deutschen Prüfbericht aus (Prüfbereiche, jede Prüfung mit Ergebnis und betroffenen Einzelregeln, alle 41 Einzelregeln mit Stand, Gesamtergebnis) und speichert ihn im Aufbau der Confluence-Vorlage [„Vorlage: User Story, Akzeptanzkriterien und Prüfnachweis“](https://hka-awp.atlassian.net/wiki/spaces/HKA/pages/19922945):
 
 1. **Prüfnachweis (Vorlage B)**: Block für den Jira-Kommentar, wenn das Ticket auf „In Review“ geht. Datum, Commit, Prüfweg, Nachweis und „Auf eigenem Rechner ausgeführt“ sind ausgefüllt; was nur der Reviewer weiß, bleibt [OFFEN].
 2. **Checkliste Code-Review**: `[x]`, wenn der Lauf den Punkt vollständig belegt (Tests, Lint, Secrets, Login, Ticket-ID in den Commits), sonst `[ ]` mit Hinweis.

@@ -13,3 +13,4 @@ tools
 node_modules
 .devcontainer
 .agents
+data

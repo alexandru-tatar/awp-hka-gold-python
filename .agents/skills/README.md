@@ -4,7 +4,7 @@
 
 ## Zweck
 
-Diese sieben Skills sagen der KI, woran sie sich beim Bau einer Micro-App im Python-Starter (FastAPI) halten muss. Sie setzen die **sieben Regeln des Golden Master** um (Confluence: „Die sieben Regeln des Golden Master (Entwurf 0.2)“, Ticket HKA-29). Die sieben Regeln bestehen aus **40 Einzelregeln** mit fester Kennung wie `R-SEC-3`. Eine Regel ist **erfüllt**, wenn alle Einzelregeln der Stufe „muss“ bestanden sind. Einzelregeln der Stufe „soll“ werden berichtet, entscheiden aber nicht.
+Diese sieben Skills sagen der KI, woran sie sich beim Bau einer Micro-App im Python-Starter (FastAPI) halten muss. Sie setzen die **sieben Regeln des Golden Master** um (Confluence: „Die sieben Regeln des Golden Master (Entwurf 0.2)“, Ticket HKA-29). Die sieben Regeln bestehen aus **41 Einzelregeln** mit fester Kennung wie `R-SEC-3`. Eine Regel ist **erfüllt**, wenn alle Einzelregeln der Stufe „muss“ bestanden sind. Einzelregeln der Stufe „soll“ werden berichtet, entscheiden aber nicht.
 
 Die Tabellen „Regeln“ und „Prüfungen“ in jedem Skill sind Wort für Wort aus dem Regelpapier übernommen. Wer eine Regel ändern will, ändert zuerst das Regelpapier und dann den Skill.
 
@@ -19,7 +19,7 @@ Die Skills sind aus dem JavaScript-Golden-Master (`awp-hka-gold-js/.agents/skill
 ├── barrierefreiheit/SKILL.md    WCAG 2.1 AA
 ├── ui-regeln/SKILL.md           Dialoge, Knöpfe, Meldungen, Pflichtfelder
 ├── schnittstellen/SKILL.md      Mail, Noten, E-Akte über portal.adapters
-├── portal/SKILL.md              Anmeldung, Rollen, Menü, Manifest, Links
+├── portal/SKILL.md              Anmeldung, Rollen, Menü, Manifest, Links, Daten
 ├── pipeline-fehler/SKILL.md     rote Pipeline verständlich erklären
 ├── pipeline-fehler/fehlercodes.md   Katalog der Fehlercodes PF-nnn
 └── secrets/SKILL.md             Passwörter, Schlüssel, Token
@@ -35,10 +35,10 @@ Die KI liest immer zuerst die Hauptregeln der App (`AGENTS.md`, kommt mit Phase 
 | `barrierefreiheit` | Seiten, Formulare, Tabellen, Farben, Tastatur | R-A11Y-1 bis R-A11Y-8 (8) | 7 | 1 |
 | `ui-regeln` | Dialoge, Knöpfe, Meldungen, Pflichtfelder | R-UI-1 bis R-UI-7 (7) | 4 | 3 |
 | `schnittstellen` | Daten aus Mail, Noten oder E-Akte | R-SCHN-1 bis R-SCHN-5 (5) | 5 | 0 |
-| `portal` | Anmeldung, Rollen, Menü, Manifest, Links, Fertigstellen | R-PORT-1 bis R-PORT-7 (7) | 6 | 1 |
+| `portal` | Anmeldung, Rollen, Menü, Manifest, Links, Daten, Fertigstellen | R-PORT-1 bis R-PORT-8 (8) | 7 | 1 |
 | `pipeline-fehler` | rote Pipeline, Fehlermeldung der Pipeline | R-PF-1 bis R-PF-4 (4) | 3 | 1 |
 | `secrets` | Passwort, Schlüssel, Token | R-SEC-1 bis R-SEC-4 (4) | 4 | 0 |
-| **Summe** | | **40** | **33** | **7** |
+| **Summe** | | **41** | **34** | **7** |
 
 ## Prüfstellen und Prüfarten
 
@@ -79,6 +79,6 @@ Ein Lauf ohne Abweichungen wird als **Goldener Standard** gespeichert. Jede neue
 6. **Schnittstellenbeschreibungen und Fehlerkatalog:** Die Beschreibung jedes Systems liegt im SDK unter `platform_sdk/adapters/<system>/README.md`. `docs/fehlercodes.md` erzeugt die Plattform später aus `failure-codes.yml`. `pipeline-fehler/fehlercodes.md` ist ein Auszug aus dem Architekturvorschlag (Pipeline und Deployment, §6) und gleich wie im JavaScript-Golden-Master. Sobald die Plattform den Katalog liefert, ersetzt er diese Datei.
 7. **Manifest-Beispiel:** Der Architekturvorschlag (Starter und Runtime, §7) nennt für Noten das Icon `table`. Das Manifest-Schema erlaubt es nicht. Die Skills nutzen `grades`.
 8. **Eigenes CSS einbinden:** Der Architekturvorschlag legt das nicht fest. Das vorläufige SDK bindet `{PORTAL_BASE_PATH}/static/app.css` in `layout()` immer ein. Mit dem JavaScript-Golden-Master und dem Plattform-Team abstimmen.
-9. **Nicht abgedeckte Vorgaben:** Drei Vorgaben stehen nicht unter den 40 Einzelregeln (Regelpapier, Abschnitt „Offene Punkte“): Entscheidungen in der README festhalten, `Dockerfile` und `docker-compose.yml` nicht ohne Absprache ändern, `.editorconfig` und Projektstruktur einhalten. Sie sind bewusst nicht in den Skills, bis das Team entschieden hat.
+9. **Nicht abgedeckte Vorgaben:** Drei Vorgaben stehen nicht unter den 41 Einzelregeln (Regelpapier, Abschnitt „Offene Punkte“): Entscheidungen in der README festhalten, `Dockerfile` und `docker-compose.yml` nicht ohne Absprache ändern, `.editorconfig` und Projektstruktur einhalten. Sie sind bewusst nicht in den Skills, bis das Team entschieden hat.
 10. **Hauptregeln der App (`AGENTS.md`):** Die Datei, die diese Skills nennt und lädt, gehört nicht zu HKA-40.
 11. **Kopien für einzelne KI-Werkzeuge:** Diese Dateien sind die Quelle. Kopien im Format der jeweiligen Werkzeuge erzeugt später die Plattform (Architekturvorschlag, KI-Schicht, §7).

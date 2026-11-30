@@ -1,7 +1,7 @@
 """Prüfbericht für die Selbsttests des Golden Master (pytest-Plugin).
 
 Ersetzt die Punkte von pytest durch einen deutschen Bericht: Prüfbereiche, jede Prüfung mit
-Ergebnis, alle 40 Einzelregeln mit Stand, Gesamtergebnis. Der Bericht wird zusätzlich als
+Ergebnis, alle 41 Einzelregeln mit Stand, Gesamtergebnis. Der Bericht wird zusätzlich als
 Markdown in `build/pruefberichte/` abgelegt, im Aufbau der Confluence-Vorlage „Prüfnachweis“
 (Vorlage B und Checkliste Code-Review, siehe pruefnachweis.py). Eine JSON-Zusammenfassung
 daneben nutzt `make check` für den gemeinsamen Prüfnachweis.
