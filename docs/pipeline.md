@@ -26,7 +26,8 @@ Beide Schritte laufen immer zu Ende, auch wenn einer rot ist. So entsteht der Pr
 ## Wo das Ergebnis steht
 
 - **Seite des Laufs:** Prüfnachweis und Checkliste Code-Review in der Zusammenfassung.
-- **Artefakt `pruefberichte`** (30 Tage): `build/pruefberichte/` mit `pruefnachweis-aktuell.md` und den Prüfberichten. Den Prüfnachweis (Vorlage B) kopieren Sie als Kommentar ins Jira-Ticket, wenn es auf „In Review“ geht. Link zum Lauf und zum Pull Request stehen schon darin.
+- **Artefakt `pruefberichte`** (30 Tage): `build/pruefberichte/` mit `pruefnachweis-aktuell.md` und den Prüfberichten. Den Prüfnachweis (Vorlage B) legt der Reviewer als Kommentar im Jira-Ticket an, ohne Jira-Ticket als Kommentar im Pull Request. Pull Request und Commit stehen schon darin.
+- **Maßgeblich ist dieser Nachweis der Pipeline**, nicht der aus einem lokalen `make check`: Lokal fehlt der Link zum Pull Request, und der Commit ist der Stand vor dem eigenen Commit. Die Datei unter `build/` kommt nie in den Pull Request (`.gitignore`); nicht von Hand kopieren.
 
 ## Branchschutz
 

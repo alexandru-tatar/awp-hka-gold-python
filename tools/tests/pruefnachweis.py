@@ -1,8 +1,10 @@
 """Prüfnachweis nach der Confluence-Vorlage „Vorlage: User Story, Akzeptanzkriterien und Prüfnachweis“
 (Vorlage B: Prüfnachweis, Checkliste Code-Review).
 
-Der automatische Lauf füllt aus, was er belegen kann (Datum, Commit, Prüfweg, Nachweis, Tests, Lint,
-Regeln, Commit-Nachrichten). Alles andere bleibt [OFFEN] oder [ ] und prüft der Reviewer.
+Der Block „Prüfnachweis“ hat genau die Zeilen von Vorlage B; der Lauf trägt Pull Request und Commit ein.
+Den Block legt der Reviewer als Kommentar im Ticket an und füllt die übrigen Zeilen aus.
+In der Checkliste belegt der Lauf, was er prüfen kann (Tests, Lint, Regeln, Commit-Nachrichten);
+alles andere bleibt [ ] und prüft der Reviewer.
 
 Aufruf:
   make check-skills / make check-starter  →  report.py schreibt den Bericht eines Selbsttests
@@ -26,7 +28,6 @@ ROOT = Path(__file__).resolve().parents[2]
 SPRACHE = "Python"
 REPORT_DIR = ROOT / "build" / "pruefberichte"
 VORLAGE = "https://hka-awp.atlassian.net/wiki/spaces/HKA/pages/19922945"
-OFFEN = "[OFFEN]"
 TICKET_RE = re.compile(r"^HKA-\d+\b")
 LAEUFE = [
     ("skills", "make check-skills", "Selbsttest Skills"),
@@ -72,10 +73,6 @@ CHECKLISTE: list[tuple[str, list[tuple[str, object]]]] = [
 ]
 
 
-def datum(d: dt.datetime) -> str:
-    return f"{d:%d.%m.%Y}"
-
-
 def stempel(d: dt.datetime) -> str:
     return f"{d:%Y-%m-%d_%H-%M-%S}"
 
@@ -108,6 +105,7 @@ def git_info() -> dict:
         "commit": commit,
         "commits": None if log is None else [s for s in log.split("\n") if s],
         "basis": basis,
+        "sauber": sauber,
     }
 
 
@@ -203,22 +201,44 @@ def bewerte(beleg, ctx: dict) -> tuple[bool, str]:
 
 
 def vorlage_b(ctx: dict) -> list[str]:
-    """Block „Vorlage B: Prüfnachweis“: gleiche Zeilen wie in Confluence, belegbare Felder ausgefüllt."""
-    befehle = ctx["befehle"]
-    pruefweg = befehle[0] + (f": {', '.join(befehle[1:])}" if len(befehle) > 1 else "")
-    nachweis = " · ".join(x for x in (ctx["ci"]["lauf"], f"Prüfbericht {ctx['datei']}") if x)
+    """Block „Vorlage B: Prüfnachweis“ (Version 0.3): genau die Zeilen aus Confluence.
+
+    Der Lauf trägt nur Pull Request (aus der Pipeline, lokal leer) und Commit ein.
+    """
+    pull_request = ctx["ci"]["pull_request"]
+    stand = f"(Commit {ctx['git']['commit'] or 'unbekannt'})"
     return [
-        "Prüfnachweis (vom Reviewer ausfüllen, alle [OFFEN] ersetzen)",
-        f"Geprüft von: {OFFEN}",
-        f"Datum: {datum(ctx['zeit'])}",
-        f"Version/Commit: {ctx['git']['stand']}",
-        f"Pull Request: {ctx['ci']['pull_request'] or OFFEN}",
-        f"Prüfweg: automatisch ({pruefweg})",
-        f"Ergebnis je Akzeptanzkriterium: {OFFEN} (AK1 erfüllt / nicht erfüllt / nicht prüfbar, AK2 …)",
-        f"Nachweis (Link Pipeline / Protokoll / Screenshot): {nachweis} · Gesamtergebnis {ctx['ergebnis']}",
-        f"Auf eigenem Rechner ausgeführt: {'nein (Pipeline)' if ctx['ci']['ci'] else 'ja'}",
-        f"Code-Review-Checkliste durchgegangen: {OFFEN} (ja / nein)",
+        "Prüfnachweis",
+        "Ergebnis: abgenommen / zurück an Umsetzung",
+        "Geprüft von, am:",
+        f"Pull Request: {pull_request} {stand}" if pull_request else f"Pull Request: {stand}",
+        "AK1: ok / nicht ok / nur gelesen – geprüft mit: <Test, Befehl oder Link>",
+        "AK2: ok / nicht ok / nur gelesen – geprüft mit: <Test, Befehl oder Link>",
+        "Befunde: <[Muss] oder [Sollte] mit Datei oder Stelle, sonst „keine“>",
     ]
+
+
+def hinweise(ctx: dict) -> list[str]:
+    """Absätze unter „Prüfnachweis (Vorlage B)“: wohin der Nachweis gehört und welcher Lauf zählt.
+
+    Ohne Jira-Ticket gehört der Nachweis in den Pull Request. Ein lokaler Lauf ist nur ein Selbsttest:
+    maßgeblich ist der Nachweis der Pipeline zum Pull Request (Commit und Link stimmen dort immer).
+    """
+    zeilen = [
+        "Den Prüfnachweis legt der Reviewer als Kommentar im Jira-Ticket an, ohne Jira-Ticket als Kommentar im "
+        "Pull Request: Block kopieren, je Akzeptanzkriterium eine Zeile schreiben und die übrigen Zeilen ausfüllen.",
+    ]
+    if not ctx["ci"]["ci"]:
+        zeilen.append(
+            "Lokaler Lauf: nur Selbsttest, nicht kopieren. Maßgeblich ist der Nachweis der Pipeline zum Pull Request "
+            "(Checks → Prüfung → Summary)."
+        )
+        if ctx["git"].get("sauber") is False:
+            zeilen.append(
+                "Achtung: Es gibt noch nicht committete Änderungen. Der Commit oben ist nicht der Stand, "
+                "der in den Pull Request kommt."
+            )
+    return zeilen
 
 
 def render(ctx: dict) -> tuple[str, list[str], bool]:
@@ -250,11 +270,8 @@ def render(ctx: dict) -> tuple[str, list[str], bool]:
     md.append("")
 
     md += ["## 1. Prüfnachweis (Vorlage B)", ""]
-    md += [
-        "Sobald das Ticket auf **In Review** geht: diesen Block als Kommentar ins Jira-Ticket kopieren und den "
-        "Reviewer zuweisen. Der Reviewer **bearbeitet diesen Kommentar** und ersetzt alle [OFFEN].",
-        "",
-    ]
+    for zeile in hinweise(ctx):
+        md += [zeile, ""]
     md += ["```text", *block, "```", ""]
 
     md += ["## 2. Checkliste Code-Review", ""]
@@ -286,8 +303,9 @@ def render(ctx: dict) -> tuple[str, list[str], bool]:
         nummer += 1
         md += [f"## {nummer}. {b['titel']}", "", "```text", *b["bericht"], "```", ""]
 
-    konsole = ["", " Prüfnachweis (Vorlage B) – in den Jira-Kommentar kopieren", " " + "─" * 60]
+    konsole = ["", " Prüfnachweis (Vorlage B) – für den Kommentar im Ticket oder Pull Request", " " + "─" * 60]
     konsole += [f" {z}" for z in block]
+    konsole += [f" {z}" for z in hinweise(ctx)[1:]]
     konsole += ["", " Checkliste Code-Review ([x] automatisch belegt)"]
     for abschnitt, punkte in liste:
         konsole.append(f"   {abschnitt}")

@@ -66,7 +66,7 @@ Ohne das Portal davor antworten die Seiten der App mit 401. Das ist richtig, den
 3. Welcher Stand läuft: Das Tag des Images nennt die Bauzeit. Den Git-Commit zeigt `docker inspect --format '{{json .Config.Labels}}' <image>` im Label `org.opencontainers.image.revision`. Auf der VM: `sudo docker ps --filter name=app-<slug> --format '{{.Image}}'` nennt das Image.
 4. Automatische Tests ausführen: `make test`.
 5. Regeln und Portal-Bibliothek prüfen: `make lint`.
-6. Den Starter als Ganzes prüfen (Plattform-Team): `make check`. Der Prüfnachweis nach der Confluence-Vorlage liegt danach in `build/pruefberichte/pruefnachweis-aktuell.md`. Mit `CHECK_DOCKER=1 make check-starter` wird zusätzlich der Container gebaut und gestartet.
+6. Den Starter als Ganzes prüfen (Plattform-Team): `make check`. Der Prüfnachweis nach der Confluence-Vorlage liegt danach in `build/pruefberichte/pruefnachweis-aktuell.md`; im Jira-Ticket legt ihn der Reviewer an, ohne Jira-Ticket im Pull Request. Mit `CHECK_DOCKER=1 make check-starter` wird zusätzlich der Container gebaut und gestartet.
 
 <!-- TODO: Logs ansehen und typische Störungen ergänzen. Im Repository gibt es dafür keinen Befehl. Geplant: platform.sh status, platform.sh logs, platform.sh check (claude-proposal/10-platform-ops.md §5, Fehlermatrix §12). -->
 
