@@ -188,7 +188,10 @@ class HttpTransport:
 
 
 class FixtureTransport:
-    """Feste Testdaten aus `adapters/<system>/fixtures/<sub>.json`; unbekannte Person: leere Liste."""
+    """Feste Testdaten aus `adapters/<system>/fixtures/<sub>.json`; unbekannte Person: leere Liste.
+
+    Raumzeit hat keine Daten je Person: dort gelten für alle `raumzeit/fixtures/testdaten.json` (wie `FakeRaumzeit`).
+    """
 
     async def put_bytes(self, path: str, data: bytes) -> None:
         raise AdapterError(501, NOT_IMPLEMENTED, _DEV_ONLY)
@@ -214,6 +217,10 @@ class FixtureTransport:
             if params and params.get("semester"):
                 data = {"items": [g for g in data["items"] if g["semester"] == params["semester"]]}
             return data
+        if path.startswith("/raumzeit/"):
+            from .raumzeit.testing import FakeRaumzeit  # erst hier: testing braucht diesen Transport
+
+            return await FakeRaumzeit().get(path, params)  # Testdaten aus raumzeit/fixtures/testdaten.json
         raise AdapterError(501, NOT_IMPLEMENTED, _DEV_ONLY)
 
 
