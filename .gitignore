@@ -19,3 +19,7 @@ data/
 *.db
 secrets/
 !.agents/skills/secrets/
+
+# Sensible Testdaten (HKA-67): Git nimmt nur testdaten-sensibel/LIESMICH.md auf, alles andere bleibt auf dem eigenen Rechner.
+/testdaten-sensibel/*
+!/testdaten-sensibel/LIESMICH.md

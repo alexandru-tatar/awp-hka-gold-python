@@ -35,7 +35,8 @@ Schalten Sie keine Prüfung ab und umgehen Sie keine, damit etwas grün wird.
 
 ## Dateien
 
-- Ändern Sie diese verwalteten Dateien nicht: `AGENTS.md`, die Verweisdateien auf `AGENTS.md` (zum Beispiel `CLAUDE.md`), `Makefile`, `Dockerfile`, `.agents/`, `.devcontainer/`, `.github/`, `platform_sdk/`, `tools/`. Die Pipeline wird sonst rot.
+- Ändern Sie diese verwalteten Dateien nicht: `AGENTS.md`, die Verweisdateien auf `AGENTS.md` (zum Beispiel `CLAUDE.md`), `Makefile`, `Dockerfile`, `.agents/`, `.claude/settings.json`, `.devcontainer/`, `.github/`, `platform_sdk/`, `tools/`. Die Pipeline wird sonst rot.
 - Eigene Arbeit gehört in `src/`, `tests/`, `manifest.json` und `README.md`.
 - Speichern Sie Daten nur in dem Ordner, den die Umgebungsvariable `DATA_DIR` nennt (im Container `/data`). Sonst schreiben Sie nur nach `/tmp`.
+- Lesen Sie nichts im Ordner `testdaten-sensibel/` und schreiben Sie nichts hinein. Dort liegen Testdaten zu Personen. Die Regeln stehen im Skill `secrets`.
 - Halten Sie Entscheidungen laufend in `README.md` fest: was gebaut wurde, warum, was offen ist.

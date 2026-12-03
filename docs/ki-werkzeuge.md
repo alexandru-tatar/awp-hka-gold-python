@@ -11,6 +11,7 @@ Jedes neue App-Repository enthält die Regeln für KI-Assistenten schon beim Anl
 | [`AGENTS.md`](../AGENTS.md) | Der Einstieg für KI-Assistenten und die **einzige** Datei mit den Hinweisen: Skills lesen, verwaltete Dateien nicht ändern, Daten nur in `DATA_DIR`, am Ende `make check`. | Plattform (verwaltet) |
 | [`AGENTS.local.md`](../AGENTS.local.md) | Eigene Hinweise des App-Teams. Die Datei ist optional und im Golden Master nicht vorhanden. `AGENTS.md` verweist darauf. | App-Team |
 | [`CLAUDE.md`](../CLAUDE.md) | Verweisdatei für Claude Code. Sie enthält nur `@AGENTS.md` und keine eigenen Regeln. | Plattform (verwaltet) |
+| [`.claude/settings.json`](../.claude/settings.json) | Einstellungen für Claude Code, die für alle gelten. Sie enthält keine Regeln, nur die Sperre für `testdaten-sensibel/` ([Sensible Testdaten](testdaten-sensibel.md), HKA-67). | Plattform (verwaltet) |
 | [`.agents/skills/`](../.agents/skills/README.md) | Die Regeln selbst (sieben Skills). `AGENTS.md` verlangt, sie vor der ersten Änderung zu lesen. | Plattform (verwaltet) |
 
 Die Regeln stehen an einer Stelle: in `AGENTS.md` und den Skills. Verweisdateien enthalten keine Regeln. Ändert sich eine Regel, ändert sich nur `AGENTS.md` oder ein Skill.
@@ -43,4 +44,4 @@ Schreiben Sie keine Regeln in die Verweisdatei. Eine Regel, die nur dort steht, 
 
 ## Prüfung
 
-`make check-starter` prüft, dass `AGENTS.md` und `CLAUDE.md` vorhanden sind, dass `AGENTS.md` auf die Skills, `AGENTS.local.md` und `make check` verweist und dass jede Verweisdatei nur auf `AGENTS.md` verweist. Ob ein Assistent die Regeln dann einhält, prüft ein Testlauf mit einer neuen App und einem einfachen fachlichen Auftrag. Die automatische Prüfung der Regeln ist Teil von HKA-81.
+`make check-starter` prüft, dass `AGENTS.md` und `CLAUDE.md` vorhanden sind, dass `AGENTS.md` auf die Skills, `AGENTS.local.md` und `make check` verweist und dass jede Verweisdatei nur auf `AGENTS.md` verweist. Ob ein Assistent die Regeln dann einhält, prüft ein Testlauf mit einer neuen App und einem einfachen fachlichen Auftrag. Die automatische Prüfung der Regeln ist Teil von HKA-81. Dass `.claude/settings.json` den Ordner `testdaten-sensibel/` sperrt, prüft `make check-starter` im Bereich „Sensible Testdaten“.

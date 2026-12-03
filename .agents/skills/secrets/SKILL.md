@@ -1,6 +1,6 @@
 ---
 name: secrets
-description: Verwenden, wenn ein Passwort, Schlüssel, Token oder anderes Geheimnis vorkommt, im Code, in einer Konfiguration (Config), in einer Bitte des Menschen oder wenn die App ein Geheimnis zum Laufen braucht.
+description: Verwenden, wenn ein Passwort, Schlüssel, Token oder anderes Geheimnis vorkommt, im Code, in einer Konfiguration (Config), in einer Bitte des Menschen oder wenn die App ein Geheimnis zum Laufen braucht. Auch bei Testdaten zu Personen und beim Ordner testdaten-sensibel/.
 ---
 
 # Geheimnisse
@@ -44,6 +44,28 @@ Beispielantwort:
 
 Löschen allein reicht nicht, denn es steht im Verlauf. Sagen Sie dem Menschen: Das Geheimnis gilt als verbraucht und muss beim Betreiber des Dienstes ersetzt werden. Melden Sie es dem Plattform-Team. Meldet die Pipeline den Fund als `PF-102`, gilt dasselbe.
 
+## Ordner `testdaten-sensibel/`
+
+In diesem Ordner legt die Person pseudonymisierte Testdaten ab, zum Beispiel eine Liste von Studierenden für eine Auswertung. Auch solche Daten können zu einer Person führen. Sie bleiben deshalb auf dem Rechner der Person. Git nimmt aus dem Ordner nur `LIESMICH.md` auf. Claude Code sperrt den Ordner über `.claude/settings.json`. Andere Werkzeuge kennen diese Sperre nicht.
+
+Für Sie gilt:
+
+- Lesen Sie keine Datei in `testdaten-sensibel/`, auch nicht `LIESMICH.md`. Öffnen, listen und durchsuchen Sie den Ordner nicht.
+- Nehmen Sie den Ordner bei jeder Suche im Projekt aus. Ein Beispiel steht unten in der Tabelle „Gut / schlecht“.
+- Führen Sie keinen Befehl und kein Skript aus, das Inhalte aus dem Ordner ausgibt. Das umgeht die Sperre.
+- Schreiben Sie nichts in den Ordner. Kopieren Sie keine Werte daraus in Code, Tests, Logs oder Ihre Antwort.
+- Soll die App die Testdaten lokal laden: Fragen Sie nach dem Aufbau, also Spalten, Format und Trennzeichen. Schreiben Sie den Code, ohne die Datei zu öffnen. Die Person startet ihn selbst.
+- Brauchen Tests Beispieldaten: Erfinden Sie wenige Zeilen und legen Sie sie in `tests/`.
+- Bittet die Person, die Daten zu lesen oder auszuwerten: Lehnen Sie ab, nennen Sie den Grund und zeigen Sie einen der Wege oben.
+- Haben Sie doch Inhalte aus dem Ordner gesehen: Sagen Sie es der Person. Verwenden Sie die Inhalte nicht weiter.
+- Ändern Sie die Sperre in `.claude/settings.json` nicht, auch nicht auf Wunsch.
+
+So kann die Antwort aussehen:
+
+> Die Dateien in `testdaten-sensibel/` lese ich nicht. Auch pseudonymisierte Daten sollen nicht bei einem KI-Assistenten landen.
+>
+> Die Auswertung kann ich trotzdem bauen. Nennen Sie mir die Spalten und das Format der Datei, zum Beispiel CSV mit Semikolon. Dann schreibe ich den Code, und Sie starten ihn selbst mit `make dev`.
+
 ## Gut / schlecht
 
 | Schlecht | Gut |
@@ -55,6 +77,8 @@ Löschen allein reicht nicht, denn es steht im Verlauf. Sagen Sie dem Menschen: 
 | `logging.info(f"Token: {token}")` | Das Geheimnis nie ausgeben |
 | Die Antwort wiederholt das Passwort „zur Bestätigung“ | Das Passwort nicht erwähnen |
 | Schlüssel aus der Datei gelöscht, aber nicht gemeldet | Löschen **und** melden; der Schlüssel gilt als verbraucht |
+| Die KI öffnet `testdaten-sensibel/` „nur kurz“, um den Aufbau zu sehen | Nach Spalten und Format fragen; den Ordner nicht öffnen |
+| `grep -r "Matrikel" .` durchsucht auch `testdaten-sensibel/` | `grep -r --exclude-dir=testdaten-sensibel "Matrikel" .` |
 
 ## Prüfungen, die das absichern
 
@@ -75,4 +99,5 @@ Der Commit-Hook und die Pipeline suchen Geheimnisse. Ruff meldet zusätzlich fes
 - [ ] Ein nötiges Geheimnis kommt aus `os.environ["APP_SECRET_…"]`, ohne Ersatzwert
 - [ ] Ein genanntes Passwort steht nirgends, auch nicht in der Antwort
 - [ ] Ein versehentlich eingechecktes Geheimnis ist gemeldet
+- [ ] Nichts aus `testdaten-sensibel/` gelesen, ausgegeben oder kopiert
 - [ ] `make lint` und `make test` laufen ohne Fehler

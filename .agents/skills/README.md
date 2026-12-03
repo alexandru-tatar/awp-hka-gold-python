@@ -22,7 +22,7 @@ Die Skills sind aus dem JavaScript-Golden-Master (`awp-hka-gold-js/.agents/skill
 ├── portal/SKILL.md              Anmeldung, Rollen, Menü, Manifest, Links, Daten
 ├── pipeline-fehler/SKILL.md     rote Pipeline verständlich erklären
 ├── pipeline-fehler/fehlercodes.md   Katalog der Fehlercodes PF-nnn
-└── secrets/SKILL.md             Passwörter, Schlüssel, Token
+└── secrets/SKILL.md             Passwörter, Schlüssel, Token, Ordner testdaten-sensibel/
 ```
 
 Die KI liest immer zuerst die Hauptregeln der App (`AGENTS.md`; `CLAUDE.md` verweist nur darauf). `AGENTS.md` verlangt, vor der ersten Änderung alle Skills zu lesen, weil nicht jedes Werkzeug `.agents/skills/` von selbst lädt. Werkzeuge, die Skills selbst laden, nehmen nur den Skill, dessen `description` im Kopf der Datei zur Aufgabe passt. Deshalb beginnt jede Beschreibung mit „Verwenden, wenn …“ und nennt Wörter, die Menschen wirklich sagen.
@@ -37,7 +37,7 @@ Die KI liest immer zuerst die Hauptregeln der App (`AGENTS.md`; `CLAUDE.md` verw
 | `schnittstellen` | Daten aus Mail, Noten oder E-Akte | R-SCHN-1 bis R-SCHN-5 (5) | 5 | 0 |
 | `portal` | Anmeldung, Rollen, Menü, Manifest, Links, Daten, Fertigstellen | R-PORT-1 bis R-PORT-8 (8) | 7 | 1 |
 | `pipeline-fehler` | rote Pipeline, Fehlermeldung der Pipeline | R-PF-1 bis R-PF-4 (4) | 3 | 1 |
-| `secrets` | Passwort, Schlüssel, Token | R-SEC-1 bis R-SEC-4 (4) | 4 | 0 |
+| `secrets` | Passwort, Schlüssel, Token, Testdaten zu Personen (`testdaten-sensibel/`) | R-SEC-1 bis R-SEC-4 (4) | 4 | 0 |
 | **Summe** | | **41** | **34** | **7** |
 
 ## Prüfstellen und Prüfarten
@@ -82,3 +82,4 @@ Ein Lauf ohne Abweichungen wird als **Goldener Standard** gespeichert. Jede neue
 9. **Nicht abgedeckte Vorgaben:** Drei Vorgaben stehen nicht unter den 41 Einzelregeln (Regelpapier, Abschnitt „Offene Punkte“): Entscheidungen in der README festhalten, `Dockerfile` und `docker-compose.yml` nicht ohne Absprache ändern, `.editorconfig` und Projektstruktur einhalten. Sie sind bewusst nicht in den Skills, bis das Team entschieden hat.
 10. **Hauptregeln der App (`AGENTS.md`):** Die Datei, die diese Skills nennt und lädt, gehört nicht zu HKA-40.
 11. **Kopien für einzelne KI-Werkzeuge:** Diese Dateien sind die Quelle. Kopien im Format der jeweiligen Werkzeuge erzeugt später die Plattform (Architekturvorschlag, KI-Schicht, §7).
+12. **Sensible Testdaten (HKA-67):** Die Regel zum Ordner `testdaten-sensibel/` steht als Abschnitt im Skill `secrets`, ohne eigene Kennung. Sie zählt deshalb nicht zu den 41 Einzelregeln. Ob sie als `R-SEC-5` ins Regelpapier kommt, entscheidet das Team. Dann ändern sich die Zählung hier und `make check-skills`.

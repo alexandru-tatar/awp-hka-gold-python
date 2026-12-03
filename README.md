@@ -79,6 +79,10 @@ Regeln für die KI: Skill `portal`, Regel R-PORT-8.
 - Nicht für **große Dateien**. Dateien gehören nach bwSync&Share (`portal.adapters.bwsync`), nicht in die Datenbank.
 - **Personenbezogene Daten so wenig wie möglich:** meist reicht `user.sub`; Name und E-Mail kommen beim Anzeigen aus `portal.user`.
 
+## Sensible Testdaten
+
+Pseudonymisierte Testdaten, etwa für eine Auswertung, legen Sie in `testdaten-sensibel/`. Echtdaten gehören nie ins Projekt. Git nimmt aus dem Ordner nur `LIESMICH.md` auf, und der Ordner kommt nicht ins Image. Claude Code darf ihn nicht lesen (`.claude/settings.json`), alle anderen KI-Assistenten sollen es laut `AGENTS.md` nicht. Ganz ausschließen lässt sich der Zugriff nie. Mehr dazu, auch die Grenzen: [Sensible Testdaten](docs/testdaten-sensibel.md).
+
 ## Stilllegen
 
 Wird die App nicht mehr gebraucht: aus dem Portal entfernen, Container stoppen und löschen, Volume sichern, Volume löschen, Archiv nach Ablauf der Frist löschen. Die Schritte stehen in der [Betriebsanleitung, Kapitel 7](docs/betrieb/betriebsanleitung.md#7-beenden). Wer entscheidet und welche Frist gilt, ist noch offen.
@@ -97,6 +101,8 @@ tests/seiten.json      Seiten, Testpersonen, Zustände und Ausnahmen für make c
 data/                  lokale Daten ohne DATA_DIR (nicht im Repository)
 platform_sdk/          Portal-Bibliothek (verwaltet, nicht ändern; vorläufige Fassung 1.2.1-dev)
 .agents/skills/        Regeln für die KI
+.claude/settings.json  Sperre für Claude Code: testdaten-sensibel/ nicht lesen, nicht schreiben (verwaltet)
+testdaten-sensibel/    pseudonymisierte Testdaten, nur auf dem eigenen Rechner (nur LIESMICH.md im Repository)
 ```
 
 ## Wartung
@@ -163,7 +169,7 @@ Getrennt von den Tests der App in `tests/`. Sie laufen nicht mit `make test`.
 | Befehl | Was geprüft wird |
 |---|---|
 | `make check-skills` | `.agents/skills/`: Kopf, Regeln und Prüfungen (40 / 33 / 7), Zählung im README, Python- und JSON-Beispiele, Verweise auf Befehle und Dateien, Ruff-Verbote, Beispielantworten, Satzlänge, Gleichlauf mit `awp-hka-gold-js` |
-| `make check-starter` | Aufbau, Manifest, Abhängigkeiten, Ruff-Verbote, `Dockerfile`, Gerüst der App, Vorlagen und CSS, 401 auf jeder Route, Portal-Bibliothek, Image-Tag und Deploy (mit Platzhaltern für `docker`, `ssh`, `scp`), Gleichlauf mit `awp-hka-gold-js`. Mit `CHECK_DOCKER=1` zusätzlich Container bauen und starten, dazu zwei Images in derselben Minute |
+| `make check-starter` | Aufbau, Manifest, Abhängigkeiten, Ruff-Verbote, `Dockerfile`, Gerüst der App, Vorlagen und CSS, 401 auf jeder Route, Portal-Bibliothek, Image-Tag und Deploy (mit Platzhaltern für `docker`, `ssh`, `scp`), Ordner für sensible Testdaten (Git, `.dockerignore`, Sperre für Claude Code, Regel für die KI), Gleichlauf mit `awp-hka-gold-js`. Mit `CHECK_DOCKER=1` zusätzlich Container bauen und starten, dazu zwei Images in derselben Minute |
 | `make check-seiten` | jede Seite aus `tests/seiten.json` im Browser (siehe oben), Prüfregeln an Beispielseiten (auch die noch nicht aktiven), Negativfall: eingebautes fehlendes Label, „OK“ und zu wenig Kontrast müssen rot werden, Gleichlauf mit `awp-hka-gold-js` |
 | `make check` | alle drei Selbsttests, dazu `make lint` und `make test`; schreibt den gemeinsamen Prüfnachweis. Läuft nach einem Fehler weiter, damit der Nachweis immer entsteht |
 

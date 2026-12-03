@@ -13,4 +13,6 @@ tools
 node_modules
 .devcontainer
 .agents
+.claude
 data
+testdaten-sensibel

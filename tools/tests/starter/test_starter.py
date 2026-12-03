@@ -2,8 +2,9 @@
 
 Prüft, dass der Starter die Vorgaben der Plattform erfüllt: Aufbau, Manifest, Abhängigkeiten,
 Ruff-Verbote, Container, Image-Tag und Deploy, Gerüst der App, Anmeldung auf jeder Route,
-unveränderte Portal-Bibliothek und Gleichlauf mit dem JavaScript-Golden-Master. Die Tests bleiben grün,
-wenn eine Person ihre App im Starter baut, solange sie sich an die Regeln hält.
+unveränderte Portal-Bibliothek, Ordner für sensible Testdaten und Gleichlauf mit dem
+JavaScript-Golden-Master. Die Tests bleiben grün, wenn eine Person ihre App im Starter baut,
+solange sie sich an die Regeln hält.
 
 Aufruf: make check-starter            (ohne Container)
         CHECK_DOCKER=1 make check-starter   (baut und startet zusätzlich den Container)
@@ -24,7 +25,18 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-from common import JS_ROOT, ROOT, banned_modules, make_targets, manifest_errors, pruefung, pyproject
+from common import (
+    JS_ROOT,
+    JS_SKILLS_DIR,
+    ROOT,
+    SKILLS_DIR,
+    banned_modules,
+    load_skill,
+    make_targets,
+    manifest_errors,
+    pruefung,
+    pyproject,
+)
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
@@ -54,6 +66,8 @@ MANAGED = [
     ".agents/skills/README.md",
     "AGENTS.md",
     "CLAUDE.md",
+    ".claude/settings.json",
+    "testdaten-sensibel/LIESMICH.md",
     "platform_sdk/VERSION",
     "platform_sdk/SHA256",
     "platform_sdk/__init__.py",
@@ -447,6 +461,78 @@ def test_portal_bibliothek_wie_freigegeben():
     assert (ROOT / "platform_sdk" / "SHA256").read_text(encoding="utf-8").strip() == expected
 
 
+# ── Sensible Testdaten (HKA-67) ──────────────────────────────────────────────
+# AK3 prüft hier nur die Regel selbst. Dass Claude Code den Zugriff wirklich ablehnt, zeigt die Testanleitung
+# in docs/testdaten-sensibel.md; AK4 bestätigt zusätzlich eine zweite Person im Review.
+
+TESTDATEN = "testdaten-sensibel"
+DENY_TESTDATEN = {f"Read({TESTDATEN}/**)", f"Edit({TESTDATEN}/**)"}
+
+
+def git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+
+
+ohne_git = pytest.mark.skipif(
+    shutil.which("git") is None or git("rev-parse", "--is-inside-work-tree").returncode != 0,
+    reason="kein Git-Repository",
+)
+
+
+@pruefung("Sensible Testdaten", "testdaten-sensibel/LIESMICH.md: nur pseudonymisierte Daten, nie Echtdaten (AK1)")
+def test_testdaten_liesmich():
+    text = (ROOT / TESTDATEN / "LIESMICH.md").read_text(encoding="utf-8")
+    assert "**Nur pseudonymisierte Testdaten, nie Echtdaten.**" in text
+    assert "Zuordnungstabelle" in text and "Plattform-Team" in text
+
+
+@pruefung("Sensible Testdaten", "Dateien im Ordner nicht in git status, nur LIESMICH.md erfasst (AK2)")
+@ohne_git
+def test_testdaten_nicht_in_git():
+    probe = f"_pruefung-hka67-{os.getpid()}"
+    dateien = [f"{TESTDATEN}/{probe}.csv", f"{TESTDATEN}/{probe}/unterordner/liste.xlsx"]
+    try:
+        for datei in dateien:
+            (ROOT / datei).parent.mkdir(parents=True, exist_ok=True)
+            (ROOT / datei).write_text("Pseudonym;Note\nP-0001;1,7\n", encoding="utf-8")
+        status = git("status", "--porcelain", "--untracked-files=all", "--", TESTDATEN).stdout.splitlines()
+        andere = [z for z in status if not z.endswith(f"{TESTDATEN}/LIESMICH.md")]
+        assert not andere, f"git status zeigt Dateien aus {TESTDATEN}/: {andere}"
+        for datei in dateien:
+            assert git("check-ignore", "-q", datei).returncode == 0, f"{datei} ist nicht ignoriert"
+        assert git("check-ignore", "-q", f"{TESTDATEN}/LIESMICH.md").returncode == 1, "LIESMICH.md ist ignoriert"
+        erfasst = set(git("ls-files", "--", TESTDATEN).stdout.split())
+        assert erfasst <= {f"{TESTDATEN}/LIESMICH.md"}, f"außer LIESMICH.md erfasst: {sorted(erfasst)}"
+    finally:
+        (ROOT / dateien[0]).unlink(missing_ok=True)
+        shutil.rmtree(ROOT / TESTDATEN / probe, ignore_errors=True)
+
+
+@pruefung("Sensible Testdaten", "Claude Code: Deny-Regel für Lesen und Schreiben in .claude/settings.json (AK3)")
+def test_claude_code_sperrt_testdaten():
+    permissions = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8")).get("permissions", {})
+    assert DENY_TESTDATEN <= set(permissions.get("deny", [])), "Deny-Regel fehlt"
+    for liste in ("allow", "ask"):
+        offen = [r for r in permissions.get(liste, []) if TESTDATEN in r]
+        assert not offen, f"{liste} nennt den Ordner: {offen}"
+
+
+@pruefung("Sensible Testdaten", "Regel „Ordner nicht lesen“ im Skill secrets und in AGENTS.md (AK4)")
+def test_regel_fuer_ki_assistenten():
+    skill = load_skill(SKILLS_DIR, "secrets")
+    assert "Lesen Sie keine Datei in `testdaten-sensibel/`" in skill.section("Ordner `testdaten-sensibel/`")
+    assert f"{TESTDATEN}/" in skill.meta["description"], "Kopf des Skills nennt den Ordner nicht"
+    assert "Nichts aus `testdaten-sensibel/` gelesen" in skill.section("Vor dem")
+    agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert "Lesen Sie nichts im Ordner `testdaten-sensibel/`" in agents
+    assert "`.claude/settings.json`" in agents, "AGENTS.md nennt die Sperre nicht als verwaltete Datei"
+
+
+@pruefung("Sensible Testdaten", "Ordner nicht im Build-Kontext des Containers (.dockerignore)")
+def test_testdaten_nicht_im_container():
+    assert TESTDATEN in (ROOT / ".dockerignore").read_text(encoding="utf-8").split()
+
+
 # ── Container (nur mit CHECK_DOCKER=1) ───────────────────────────────────────
 
 docker = pytest.mark.skipif(
@@ -783,7 +869,7 @@ def test_gleiche_pflichtdateien_manifest_sdk():
     common = [
         "Makefile", "Dockerfile", ".dockerignore", ".gitignore", "manifest.json", "README.md",
         ".agents/skills/README.md", "AGENTS.md", "CLAUDE.md", "platform_sdk/VERSION", "platform_sdk/SHA256",
-        "tools/tests/skills", "tools/tests/starter",
+        "tools/tests/skills", "tools/tests/starter", ".claude/settings.json", "testdaten-sensibel/LIESMICH.md",
     ]  # fmt: skip
     for path in common:
         assert (ROOT / path).exists() and (JS_ROOT / path).exists(), f"{path} fehlt in einem der Repositories"
@@ -800,6 +886,26 @@ def test_gleiche_pflichtdateien_manifest_sdk():
 def test_gleiche_werkzeuge(path):
     assert (JS_ROOT / path).is_file(), f"{path} fehlt in awp-hka-gold-js"
     assert (ROOT / path).read_bytes() == (JS_ROOT / path).read_bytes(), f"{path} weicht ab"
+
+
+def zeilen_testdaten(text: str) -> list[str]:
+    return [zeile for zeile in text.splitlines() if TESTDATEN in zeile]
+
+
+@pruefung("Gleichlauf mit JavaScript", "Ordner testdaten-sensibel/, Sperre und Regel für die KI gleich (HKA-67, AK5)")
+@js
+def test_gleiche_regeln_fuer_testdaten():
+    for path in (f"{TESTDATEN}/LIESMICH.md", ".claude/settings.json"):
+        assert (JS_ROOT / path).is_file(), f"{path} fehlt in awp-hka-gold-js"
+        assert (ROOT / path).read_bytes() == (JS_ROOT / path).read_bytes(), f"{path} weicht ab"
+    for path in (".gitignore", ".dockerignore"):
+        ours = zeilen_testdaten((ROOT / path).read_text(encoding="utf-8"))
+        assert ours and ours == zeilen_testdaten(js_text(path)), f"{path}: Einträge für {TESTDATEN}/ weichen ab"
+    py_skill, js_skill = load_skill(SKILLS_DIR, "secrets"), load_skill(JS_SKILLS_DIR, "secrets")
+    titel = "Ordner `testdaten-sensibel/`"
+    assert py_skill.section(titel) == js_skill.section(titel), f"Skill secrets: Abschnitt „{titel}“ weicht ab"
+    gleich = zeilen_testdaten(py_skill.text) == zeilen_testdaten(js_skill.text)
+    assert gleich, "Skill secrets: Zeilen zum Ordner weichen ab"
 
 
 @pruefung("Gleichlauf mit JavaScript", "Gleiche Prüfbereiche im Prüfbericht")
