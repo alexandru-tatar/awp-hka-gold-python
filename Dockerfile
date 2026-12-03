@@ -11,6 +11,7 @@
 #           macOS:     cat Dockerfile | docker run --rm --interactive hadolint/hadolint:v2.14.0-debian
 #
 #           docker run --rm --read-only --cap-drop=ALL --tmpfs /tmp --publish 8080:8080 meine-app:test-20261127-1430
+#           (Git Bash unter Windows: MSYS_NO_PATHCONV=1 davor, sonst wird /tmp zu einem Windows-Pfad; HKA-149)
 #           docker scout cves meine-app:test-20261127-1430
 
 # https://docs.docker.com/build/building/multi-stage
