@@ -60,12 +60,16 @@ done
 
 # ── Bauzeit (Europe/Berlin) ──────────────────────────────────────────────────
 # Ein einziger Aufruf von date, damit Tag und Label dieselbe Minute zeigen. %z liefert +0100, RFC 3339 verlangt +01:00.
-# Kennt das System die Zeitzone nicht, rechnet date still in UTC (+0000): Das fängt die Prüfung auf +01:00/+02:00 ab.
+# Die Zeitzone steht als POSIX-Regel da, nicht als Europe/Berlin (HKA-149): Sie braucht keine Zeitzonendaten, die z. B. in
+# Git Bash fehlen können, und GNU-date, BSD-date (macOS) und musl verstehen sie gleich. Seit 1996 ist sie dieselbe wie
+# Europe/Berlin: MEZ +01:00, MESZ +02:00 vom letzten Sonntag im März 02:00 bis zum letzten Sonntag im Oktober 03:00.
+# Rechnet date trotzdem in UTC (+0000), fängt das die Prüfung auf +01:00/+02:00 ab.
+BERLIN='CET-1CEST,M3.5.0,M10.5.0/3'
 
 if [ -n "${BAUZEIT:-}" ]; then
   CREATED="$BAUZEIT"
 else
-  jetzt=$(TZ=Europe/Berlin date +%Y-%m-%dT%H:%M:%S%z)
+  jetzt=$(TZ=$BERLIN date +%Y-%m-%dT%H:%M:%S%z)
   CREATED="${jetzt:0:22}:${jetzt:22:2}"
 fi
 ZEIT_MUSTER='^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):[0-9]{2}[+]0[12]:00$'
