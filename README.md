@@ -4,7 +4,7 @@ Golden Master für Portal-Apps in Python (FastAPI). Der Starter enthält eine le
 
 ## Entwickeln im DevContainer
 
-Für die Entwicklung empfehlen wir den vorbereiteten DevContainer. Python, uv und Make müssen dafür nicht auf dem eigenen Rechner installiert werden. Die Einrichtung und Nutzung beschreibt die [DevContainer-Anleitung](.devcontainer/README.md).
+Für die Entwicklung empfehlen wir den vorbereiteten DevContainer. Python, uv und Make müssen dafür nicht auf dem eigenen Rechner installiert werden; nur `make docker` und `make deploy` laufen auf dem eigenen Rechner (siehe [Wo die Befehle laufen](#wo-die-befehle-laufen)). Die Einrichtung und Nutzung beschreibt die [DevContainer-Anleitung](.devcontainer/README.md).
 
 ## Projekt konfigurieren
 
@@ -23,9 +23,16 @@ Zuerst in `manifest.json` Name und Menütext auf Deutsch und Englisch (`name`, `
 
 Bei Entwicklung ohne DevContainer benötigen Sie [`uv`](https://docs.astral.sh/uv/). Python 3.14 holt `uv` dann selbst.
 
+### Wo die Befehle laufen
+
+- `make dev`, `make start`, `make test`, `make lint` und `make check` laufen im DevContainer. Dort ist alles installiert.
+- `make docker`, `make deploy` und `make deploy-local` laufen auf dem eigenen Rechner (dem Host), nicht im DevContainer. Dort brauchen Sie bash, make und Docker mit Buildx, für `make deploy` zusätzlich ssh und scp. make kommt unter Linux über die Paketverwaltung (z. B. `sudo apt install make`), unter macOS mit den Command Line Tools (`xcode-select --install`).
+- **Windows:** Führen Sie diese Befehle in einem **WSL2-Terminal** aus (z. B. Ubuntu aus `wsl --install`), mit eingeschalteter WSL-Integration in Docker Desktop. make installieren Sie dort mit `sudo apt install make`. Nicht in PowerShell oder cmd: Dort fehlt make, und `bash` kann die bash aus WSL starten statt der erwarteten. In Git Bash geht es ohne make mit `bash tools/build-image.sh`, `VM=<host> bash tools/deploy.sh` und `ZIEL=lokal bash tools/deploy.sh`; dieser Weg ist unter Windows nicht getestet.
+- `make sdk-update` (Wartung durch das Plattform-Team) braucht zusätzlich rsync, also Linux, macOS oder WSL2.
+
 ## Auf die Test-VM bringen
 
-Erst nach Merge auf `main`. Auf dem eigenen Rechner (nicht im DevContainer), mit VPN im Hochschulnetz:
+Erst nach Merge auf `main`. Auf dem eigenen Rechner (nicht im DevContainer, unter Windows im WSL2-Terminal, siehe [Wo die Befehle laufen](#wo-die-befehle-laufen)), mit VPN im Hochschulnetz:
 
 ```bash
 make deploy VM=iwi-hean-05.hs-karlsruhe.de
