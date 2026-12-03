@@ -55,6 +55,12 @@ LABEL org.opencontainers.image.title="hka-portal-app" \
     org.opencontainers.image.description="HKA Portal-App (Python-Golden-Master) mit Basis-Image Trixie" \
     org.opencontainers.image.version="0.1.0"
 
+# Zeitzone Europe/Berlin statt UTC (HKA-66, docs/zeitzone.md): Zeitstempel ohne Zeitzone meinen in jedem Container dasselbe.
+# Die Zeitzonendaten (Paket tzdata) bringt das Basis-Image mit. Fehlen sie, bricht der Build ab, statt still in UTC zu laufen.
+ENV TZ=Europe/Berlin
+RUN test -f /usr/share/zoneinfo/Europe/Berlin \
+    || { echo "FEHLER: Zeitzonendaten für Europe/Berlin fehlen im Basis-Image (Paket tzdata)" >&2; exit 1; }
+
 # Eigener Benutzer mit fester UID statt "root"; /data ist der einzige beschreibbare Ordner neben /tmp
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
     && mkdir /data \

@@ -19,6 +19,9 @@
 # Bauzeit und Git-Commit stehen als Labels im Image. Genau dieses Tag kommt auf die VM, nie latest. Ein IMAGE aus GHCR
 # braucht deshalb ein festes Tag oder einen Digest.
 #
+# Zeitzone (HKA-66): Der Container startet mit TZ=Europe/Berlin, wie im Dockerfile. Das Skript setzt TZ beim Start noch
+# einmal, damit es auch für ein fertiges IMAGE und für den Service "app" aus compose.yml gilt (siehe docs/zeitzone.md).
+#
 # Ein Container (Standard) oder mehrere (optional): Liegt compose.yml im Repository, startet das Skript alle Services daraus.
 # Pflicht ist dann ein Service "app" (die App selbst). Nur "app" kommt ins Netz des Portals; weitere Services (z. B. eine
 # Datenbank) sind nur im eigenen Netz der App erreichbar. Härtung und Portal-Einstellungen für "app" setzt das Skript selbst.
@@ -217,6 +220,7 @@ services:
       PORTAL_IMAGE_TAG: "$STAND_TAG"
       PORTAL_IMAGE_CREATED: "$STAND_GEBAUT"
       PORTAL_IMAGE_REVISION: "$STAND_COMMIT"
+      TZ: Europe/Berlin
     networks: [default, portal]
 networks:
   portal:
@@ -313,6 +317,7 @@ ${SUDO}docker run -d --name $NAME --network $PORTAL_NETZ --restart unless-stoppe
   -e PORTAL_ENV=production -e PORTAL_SLUG=$SLUG -e PORTAL_BASE_PATH=/apps/$SLUG \\
   -e PORTAL_API_URL=$PORTAL_API -e PORTAL_ADAPTERS_URL=$PORTAL_ADAPTERS -e PORTAL_ISSUER=$PORTAL_ISSUER \\
   -e PORTAL_IMAGE_TAG=$STAND_TAG -e PORTAL_IMAGE_CREATED=$STAND_GEBAUT -e PORTAL_IMAGE_REVISION=$STAND_COMMIT \\
+  -e TZ=Europe/Berlin \\
   $IMAGE >/dev/null
 EOF
 )
