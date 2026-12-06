@@ -15,7 +15,9 @@ import ast
 import json
 import os
 import re
+import secrets
 import shutil
+import string
 import subprocess
 import time
 import urllib.request
@@ -54,6 +56,8 @@ MANAGED = [
     ".agents/skills/README.md",
     "AGENTS.md",
     "CLAUDE.md",
+    ".pre-commit-config.yaml",
+    "tools/commit-schutz.sh",
     "platform_sdk/VERSION",
     "platform_sdk/SHA256",
     "platform_sdk/__init__.py",
@@ -757,6 +761,69 @@ def test_image_echter_build():
             subprocess.run(["docker", "rmi", *refs], capture_output=True)
 
 
+# ── Commit-Schutz (HKA-63) ───────────────────────────────────────────────────
+# Sicherung 1 von 3 gegen Secrets: Gitleaks läuft vor jedem Commit. tools/commit-schutz.sh richtet es im DevContainer
+# ein. Die Version muss überall dieselbe sein wie im Secret-Scan der Pipeline.
+
+COMMIT_SCHUTZ = (ROOT / "tools" / "commit-schutz.sh").read_text(encoding="utf-8")
+PRE_COMMIT_CONFIG = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+
+
+def wert(text: str, name: str) -> str:
+    return re.search(rf'^\s*{name}:?=?\s*"?([^"\s]+)"?', text, re.M).group(1)
+
+
+@pruefung("Commit-Schutz", "Gitleaks-Version und Prüfsumme wie in der Pipeline", "R-SEC-1")
+def test_gitleaks_version_wie_pipeline():
+    pipeline = (ROOT / ".github" / "workflows" / "pruefung.yml").read_text(encoding="utf-8")
+    version = wert(pipeline, "GITLEAKS_VERSION")
+    assert wert(COMMIT_SCHUTZ, "GITLEAKS_VERSION") == version
+    assert wert(COMMIT_SCHUTZ, "GITLEAKS_SHA256_X64") == wert(pipeline, "GITLEAKS_SHA256")
+    assert "entry: gitleaks git --pre-commit --redact --staged" in PRE_COMMIT_CONFIG, "Hook gitleaks fehlt"
+    assert "pass_filenames: false" in PRE_COMMIT_CONFIG
+
+
+@pruefung("Commit-Schutz", "DevContainer richtet den Commit-Schutz beim Erstellen ein", "R-SEC-1")
+def test_devcontainer_richtet_commit_schutz_ein():
+    devcontainer = json.loads((ROOT / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8"))
+    assert "bash tools/commit-schutz.sh" in devcontainer["postCreateCommand"]
+
+
+commit_werkzeuge = pytest.mark.skipif(
+    not (shutil.which("gitleaks") and shutil.which("pre-commit")),
+    reason="Gitleaks oder pre-commit fehlt (tools/commit-schutz.sh einrichten, im DevContainer automatisch)",
+)
+
+
+@pruefung("Commit-Schutz", "Commit ohne Secret geht durch, Commit mit Secret bricht ab", "R-SEC-1")
+@commit_werkzeuge
+def test_commit_mit_secret_bricht_ab(tmp_path):
+    env = os.environ | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
+
+    def run(*args):
+        return subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+
+    run("git", "init", "-q")
+    shutil.copy(ROOT / ".pre-commit-config.yaml", tmp_path / ".pre-commit-config.yaml")
+    assert run("pre-commit", "install").returncode == 0
+
+    (tmp_path / "hallo.txt").write_text("Hallo\n", encoding="utf-8")
+    run("git", "add", ".")
+    ohne = run(*git, "commit", "-q", "-m", "ohne Secret")
+    assert ohne.returncode == 0, ohne.stdout + ohne.stderr
+
+    # Erfundenes Token im Format eines GitHub-Tokens, erst zur Laufzeit gebaut: so findet der Secret-Scan der
+    # Pipeline es nicht in dieser Datei.
+    token = "ghp" + "_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    (tmp_path / "config.py").write_text(f'TOKEN = "{token}"\n', encoding="utf-8")
+    run("git", "add", "config.py")
+    mit = run(*git, "commit", "-q", "-m", "mit Secret")
+    assert mit.returncode != 0, "Commit mit Secret ist durchgegangen"
+    assert "gitleaks" in (mit.stdout + mit.stderr).lower()
+    assert run("git", "log", "--oneline").stdout.count("\n") == 1, "Der Commit mit Secret steht im Verlauf"
+
+
 # ── Gleichlauf mit dem JavaScript-Golden-Master (HKA-44, Kriterium 9) ────────
 
 js = pytest.mark.skipif(not JS_ROOT.is_dir(), reason="awp-hka-gold-js liegt nicht neben diesem Repository")
@@ -794,9 +861,11 @@ def test_gleiche_pflichtdateien_manifest_sdk():
     assert (ROOT / "platform_sdk" / "VERSION").read_text(encoding="utf-8") == js_text("platform_sdk/VERSION")
 
 
-@pruefung("Gleichlauf mit JavaScript", "tools/deploy.sh und tools/build-image.sh gleich (HKA-65)")
+@pruefung("Gleichlauf mit JavaScript", "Werkzeuge und Commit-Schutz gleich (HKA-65, HKA-63)")
 @js
-@pytest.mark.parametrize("path", ["tools/deploy.sh", "tools/build-image.sh"])
+@pytest.mark.parametrize(
+    "path", ["tools/deploy.sh", "tools/build-image.sh", "tools/commit-schutz.sh", ".pre-commit-config.yaml"]
+)
 def test_gleiche_werkzeuge(path):
     assert (JS_ROOT / path).is_file(), f"{path} fehlt in awp-hka-gold-js"
     assert (ROOT / path).read_bytes() == (JS_ROOT / path).read_bytes(), f"{path} weicht ab"
