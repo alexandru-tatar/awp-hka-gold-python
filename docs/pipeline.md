@@ -22,6 +22,8 @@ Ein Job mit dem Namen `check`. Er ist nur grün, wenn alles besteht:
 2. **Browser für die Seitenprüfung:** Chromium aus dem Cache oder neu geladen (`make browser BROWSER_FLAGS=--with-deps`, mit den Systembibliotheken). Der Cache gilt, solange sich die Lock-Datei nicht ändert.
 3. **`make check`** mit `CHECK_DOCKER=1`: Selbsttests der Skills und des Starters (mit Container), Seitenprüfung im Browser (`make check-seiten`), `make lint` und `make test`.
 
+Schon vor dem Push prüft Gitleaks im DevContainer jeden Commit (`tools/commit-schutz.sh`, HKA-63). Der Secret-Scan der Pipeline fängt ab, was ohne DevContainer committet wurde.
+
 Secret-Scan und `make check` laufen immer zu Ende, auch wenn einer rot ist. So entsteht der Prüfnachweis auch bei einem Fehler.
 
 ## Wo das Ergebnis steht

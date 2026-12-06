@@ -4,7 +4,7 @@
   "remoteEnv": {
     "PATH": "/home/vscode/.local/bin:${containerEnv:PATH}"
   },
-  "postCreateCommand": "python -m pip install --user uv==0.11.0 && uv sync --locked && make browser BROWSER_FLAGS=--with-deps",
+  "postCreateCommand": "python -m pip install --user uv==0.11.0 && uv sync --locked && make browser BROWSER_FLAGS=--with-deps && bash tools/commit-schutz.sh",
   "forwardPorts": [
     8080
   ],
