@@ -907,3 +907,257 @@ def test_gleiche_pruefbereiche():
         ours = areas((ROOT / "tools" / "tests" / py).read_text(encoding="utf-8"), r'@pruefung\(\s*"([^"]+)"')
         theirs = areas(js_text(f"tools/tests/{js_file}"), r'^pruefung\(\s*"([^"]+)"')
         assert ours == theirs, py
+
+
+# ── Einrichtung prüfen: make doctor (HKA-169) ────────────────────────────────
+# tools/doctor.sh läuft mit eigenem PATH: echte Grundbefehle als Verweise, Platzhalter für docker, code, df und uname.
+# So legt der Test fest, ob docker, make oder code "fehlen", unabhängig vom Rechner, auf dem er läuft.
+
+DOCTOR_GRUND = ("bash", "dirname", "grep", "awk", "mktemp", "cat", "rm", "sleep", "head", "tr")
+DOCTOR_PLATZHALTER = {
+    "docker": r"""#!/usr/bin/env bash
+case "$1" in
+  info)
+    case "${FAKE_DOCKER:-ok}" in
+      ok) echo "29.1.3 ${FAKE_DOCKER_RAM:-16000000000}" ;;
+      aus) echo "Cannot connect to the Docker daemon" >&2; exit 1 ;;
+      haengt) exec sleep 30 ;;
+    esac ;;
+esac
+""",
+    "code": r"""#!/usr/bin/env bash
+case "${FAKE_CODE:-ok}" in
+  haengt) exec sleep 30 ;;
+  fehler) echo "Fehler" >&2; exit 1 ;;
+esac
+[ "$1" = --list-extensions ] && printf '%s\n' ${FAKE_CODE_EXT-ms-python.python MS-vscode-remote.remote-containers}
+""",
+    # Windows-Seite unter WSL: Liste mit Windows-Zeilenenden
+    "cmd.exe": r"""#!/usr/bin/env bash
+case "${FAKE_WIN:-ok}" in
+  haengt) exec sleep 30 ;;
+  fehler) echo "'code' is not recognized as an internal or external command" >&2; exit 1 ;;
+esac
+liste=${FAKE_WIN_EXT-ms-python.python ms-vscode-remote.remote-containers}
+[ "$*" = "/d /c code --list-extensions" ] && printf '%s\r\n' $liste
+""",
+    "df": r"""#!/usr/bin/env bash
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/platzhalter 900000000 1 ${FAKE_FREI_KB:-50000000} 1% /"
+""",
+    "uname": r"""#!/usr/bin/env bash
+echo "${FAKE_UNAME:-Linux}"
+""",
+}  # fmt: skip
+
+doctor_moeglich = pytest.mark.skipif(
+    any(shutil.which(c) is None for c in (*DOCTOR_GRUND, "make")), reason="Grundbefehle für tools/doctor.sh fehlen"
+)
+
+
+def doctor(tmp_path: Path, *args: str, ohne: tuple[str, ...] = (), ueber_make: bool = False, **env: str):
+    """Startet tools/doctor.sh (oder make doctor) mit Platzhaltern. ohne: Befehle, die im PATH fehlen sollen."""
+    bindir = tmp_path / "doctor-bin"
+    bindir.mkdir()
+    for name in (*DOCTOR_GRUND, "make"):
+        if name not in ohne:
+            (bindir / name).symlink_to(shutil.which(name))
+    for name, text in DOCTOR_PLATZHALTER.items():
+        if name not in ohne:
+            (bindir / name).write_text(text, encoding="utf-8")
+            (bindir / name).chmod(0o755)
+    proc_version = tmp_path / "proc_version"
+    proc_version.write_text(env.pop("PROC_VERSION", "Linux version 6.8.0 (platzhalter)"), encoding="utf-8")
+    umgebung = {
+        "PATH": str(bindir),
+        "HOME": str(tmp_path),
+        "PORTAL_LANG": "de",
+        "DOCTOR_PROC_VERSION": str(proc_version),
+    }
+    befehl = (
+        [shutil.which("make"), "--no-print-directory", "doctor"]
+        if ueber_make
+        else [shutil.which("bash"), "tools/doctor.sh"]
+    )
+    return subprocess.run([*befehl, *args], cwd=ROOT, env=umgebung | env, capture_output=True, text=True, timeout=60)
+
+
+def stufen(ausgabe: str) -> list[tuple[str, str]]:
+    """Zeilen der Prüfungen als (Stufe, Text); die Zeilen mit dem nächsten Schritt ("-> …") zählen nicht."""
+    return re.findall(r"^  (\S+) +(.+)$", ausgabe, re.M)
+
+
+@pruefung("Einrichtung (make doctor)", "Alles vorhanden: jede Prüfung OK, Exit-Code 0 (HKA-169, AK1)")
+@doctor_moeglich
+def test_doctor_alles_ok(tmp_path):
+    result = doctor(tmp_path, ueber_make=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    gefunden = stufen(result.stdout)
+    assert len(gefunden) == 6, result.stdout  # bash, make, Docker, VS Code, Speicher, Arbeitsspeicher
+    assert all(stufe == "OK" for stufe, _ in gefunden), result.stdout
+    assert result.stdout.rstrip().endswith("Ergebnis: bereit")
+
+
+@pruefung("Einrichtung (make doctor)", "Ohne make: bash tools/doctor.sh nennt make und prüft den Rest (HKA-169, AK2)")
+@doctor_moeglich
+@pytest.mark.parametrize(("system", "rat"), [("Linux", "sudo apt install make"), ("Darwin", "xcode-select --install")])
+def test_doctor_ohne_make(tmp_path, system, rat):
+    result = doctor(tmp_path, ohne=("make",), FAKE_UNAME=system)
+    assert result.returncode == 1, result.stdout
+    assert ("FEHLT", "make fehlt") in stufen(result.stdout)
+    assert rat in result.stdout
+    assert ("OK", "Docker 29.1.3, Dienst läuft") in stufen(result.stdout)
+
+
+@pruefung("Einrichtung (make doctor)", "Docker fehlt, läuft nicht oder hängt: Fehler, Rest läuft weiter (HKA-169, AK3)")
+@doctor_moeglich
+@pytest.mark.parametrize(
+    ("fall", "erwartet"),
+    [("fehlt", "Docker fehlt"), ("aus", "Dienst läuft aber nicht"), ("haengt", "antwortet nicht innerhalb von 1 s")],
+)
+def test_doctor_docker_fehlt(tmp_path, fall, erwartet):
+    ohne = ("docker",) if fall == "fehlt" else ()
+    start = time.monotonic()
+    result = doctor(tmp_path, ohne=ohne, FAKE_DOCKER=fall, DOCTOR_ZEITGRENZE="1")
+    assert time.monotonic() - start < 20
+    assert result.returncode == 1, result.stdout
+    fehlt = [text for stufe, text in stufen(result.stdout) if stufe == "FEHLT"]
+    assert len(fehlt) == 1 and erwartet in fehlt[0], result.stdout
+    assert any(text.startswith("VS Code") for _, text in stufen(result.stdout)), result.stdout
+    assert any(text.startswith("Speicher:") for _, text in stufen(result.stdout)), result.stdout
+    assert "Ergebnis: nicht bereit, 1 Pflichtprüfung(en) fehlen" in result.stdout
+
+
+@pruefung("Einrichtung (make doctor)", "Dev Containers fehlt oder code fehlt: nur Warnung, Exit-Code 0 (HKA-169)")
+@doctor_moeglich
+@pytest.mark.parametrize("fall", ["erweiterung", "code"])
+def test_doctor_dev_containers_nur_warnung(tmp_path, fall):
+    if fall == "code":
+        result = doctor(tmp_path, ohne=("code",))
+    else:
+        result = doctor(tmp_path, FAKE_CODE_EXT="ms-python.python")
+    assert result.returncode == 0, result.stdout
+    warnungen = [text for stufe, text in stufen(result.stdout) if stufe == "WARNUNG"]
+    assert len(warnungen) == 1 and "Dev Containers" in warnungen[0], result.stdout
+    assert "ms-vscode-remote.remote-containers" in result.stdout or "code" in warnungen[0]
+
+
+@pruefung("Einrichtung (make doctor)", "Speicher: unter 5 GB Fehler, unter 10 GB Warnung, Docker unter 4 GB Warnung")
+@doctor_moeglich
+@pytest.mark.parametrize(
+    ("frei_kb", "ram", "rc", "stufe_platz", "stufe_ram"),
+    [
+        ("4500000", "16000000000", 1, "FEHLT", "OK"),  # 4,6 GB frei
+        ("9000000", "16000000000", 0, "WARNUNG", "OK"),  # 9,2 GB frei
+        ("50000000", "3000000000", 0, "OK", "WARNUNG"),  # 3 GB für Docker
+        ("50000000", "4100000000", 0, "OK", "OK"),  # Docker Desktop mit 4 GB meldet etwas über 4·10^9 Byte
+    ],
+)
+def test_doctor_speicher(tmp_path, frei_kb, ram, rc, stufe_platz, stufe_ram):
+    result = doctor(tmp_path, FAKE_FREI_KB=frei_kb, FAKE_DOCKER_RAM=ram)
+    assert result.returncode == rc, result.stdout
+    gefunden = dict((text.split(":")[0], stufe) for stufe, text in stufen(result.stdout))
+    assert gefunden["Speicher"] == stufe_platz, result.stdout
+    assert gefunden["Arbeitsspeicher für Docker"] == stufe_ram, result.stdout
+
+
+@pruefung("Einrichtung (make doctor)", "WSL: Projekt unter /mnt/c gibt nur einen Hinweis (HKA-169, AK4)")
+@doctor_moeglich
+@pytest.mark.parametrize(("pfad", "hinweis"), [("/mnt/c/Users/test/app", True), ("/home/test/app", False)])
+def test_doctor_hinweis_mnt_c(tmp_path, pfad, hinweis):
+    result = doctor(tmp_path, PROC_VERSION="Linux version 6.6.87-microsoft-standard-WSL2", DOCTOR_PFAD=pfad)
+    assert result.returncode == 0, result.stdout
+    hinweise = [text for stufe, text in stufen(result.stdout) if stufe == "HINWEIS"]
+    assert bool(hinweise) == hinweis, result.stdout
+    if hinweis:
+        assert pfad in hinweise[0] and ".devcontainer/README.md" in result.stdout
+
+
+@pruefung("Einrichtung (make doctor)", "Windows ohne WSL (Git Bash): Hinweis auf WSL2, Exit-Code 0")
+@doctor_moeglich
+def test_doctor_git_bash(tmp_path):
+    result = doctor(tmp_path, FAKE_UNAME="MINGW64_NT-10.0-26100")
+    assert result.returncode == 0, result.stdout
+    assert ("HINWEIS", "Windows ohne WSL (Git Bash) wird nicht offiziell unterstützt") in stufen(result.stdout)
+
+
+@pruefung("Einrichtung (make doctor)", "Meldungen auf Englisch mit PORTAL_LANG=en")
+@doctor_moeglich
+def test_doctor_englisch(tmp_path):
+    result = doctor(tmp_path, PORTAL_LANG="en", FAKE_DOCKER="aus")
+    assert result.returncode == 1, result.stdout
+    assert result.stdout.startswith("Checking this computer (make doctor)")
+    assert ("MISSING", "Docker is installed, but the service is not running") in stufen(result.stdout)
+    assert "Result: not ready" in result.stdout
+
+
+@pruefung("Einrichtung (make doctor)", "Falscher Aufruf: Exit-Code 2")
+@doctor_moeglich
+def test_doctor_falscher_aufruf(tmp_path):
+    result = doctor(tmp_path, "--gibt-es-nicht")
+    assert result.returncode == 2
+    assert "Unbekannte Option: --gibt-es-nicht" in result.stderr
+
+
+@pruefung("Einrichtung (make doctor)", "Läuft mit bash 3.2 (macOS): keine Sprachmittel ab bash 4")
+def test_doctor_bash_32():
+    text = (ROOT / "tools" / "doctor.sh").read_text(encoding="utf-8")
+    verboten = {
+        "declare -A": r"declare\s+-A", "local -n": r"local\s+-n", "${x,,} / ${x^^}": r"\$\{\w+(,,|\^\^)",
+        "mapfile": r"\bmapfile\b", "readarray": r"\breadarray\b", "&>>": r"&>>", "|&": r"\|&", "coproc": r"\bcoproc\b",
+    }  # fmt: skip
+    gefunden = [name for name, muster in verboten.items() if re.search(muster, text)]
+    assert not gefunden, gefunden
+
+
+@pruefung("Gleichlauf mit JavaScript", "tools/doctor.sh gleich (HKA-169)")
+@js
+def test_gleiches_doctor():
+    assert (JS_ROOT / "tools/doctor.sh").exists(), "tools/doctor.sh fehlt in awp-hka-gold-js"
+    assert (ROOT / "tools/doctor.sh").read_bytes() == (JS_ROOT / "tools/doctor.sh").read_bytes(), (
+        "tools/doctor.sh weicht ab"
+    )
+
+
+WSL = "Linux version 6.6.87-microsoft-standard-WSL2"
+
+
+@pruefung("Einrichtung (make doctor)", "WSL: Dev Containers über die Windows-Seite (cmd.exe), sonst nicht prüfbar")
+@doctor_moeglich
+@pytest.mark.parametrize(
+    ("fall", "stufe", "text"),
+    [
+        ("ok", "OK", "VS Code mit Erweiterung Dev Containers"),
+        ("fehlt", "WARNUNG", "Erweiterung Dev Containers fehlt in VS Code"),
+        ("ohne-cmd", "HINWEIS", "Erweiterung Dev Containers nicht prüfbar: cmd.exe fehlt, kein Zugriff auf Windows"),
+        ("haengt", "HINWEIS", "Erweiterung Dev Containers nicht prüfbar: Windows antwortet nicht innerhalb von 1 s"),
+        ("fehler", "HINWEIS", "Erweiterung Dev Containers nicht prüfbar: VS Code unter Windows liefert keine Liste"),
+    ],
+)
+def test_doctor_wsl_dev_containers(tmp_path, fall, stufe, text):
+    env = {"PROC_VERSION": WSL, "DOCTOR_ZEITGRENZE": "1", "FAKE_CODE_EXT": "ms-python.python"}  # code in WSL: ohne
+    if fall == "fehlt":
+        env["FAKE_WIN_EXT"] = "ms-python.python"
+    elif fall in ("haengt", "fehler"):
+        env["FAKE_WIN"] = fall
+    result = doctor(tmp_path, ohne=("cmd.exe",) if fall == "ohne-cmd" else (), **env)
+    assert result.returncode == 0, result.stdout
+    vs_code = [(s, t) for s, t in stufen(result.stdout) if "Dev Containers" in t]
+    assert vs_code == [(stufe, text)], result.stdout
+
+
+@pruefung("Einrichtung (make doctor)", "code antwortet nicht rechtzeitig oder meldet Fehler: nicht prüfbar als Hinweis")
+@doctor_moeglich
+@pytest.mark.parametrize(
+    ("fall", "text"),
+    [
+        ("haengt", "Erweiterung Dev Containers nicht prüfbar: code antwortet nicht innerhalb von 1 s"),
+        ("fehler", "Erweiterung Dev Containers nicht prüfbar: code meldet einen Fehler"),
+    ],
+)
+def test_doctor_code_nicht_pruefbar(tmp_path, fall, text):
+    start = time.monotonic()
+    result = doctor(tmp_path, FAKE_CODE=fall, DOCTOR_ZEITGRENZE="1")
+    assert time.monotonic() - start < 20
+    assert result.returncode == 0, result.stdout
+    assert [(s, t) for s, t in stufen(result.stdout) if s != "OK"] == [("HINWEIS", text)], result.stdout
