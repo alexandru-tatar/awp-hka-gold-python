@@ -96,9 +96,23 @@ Die Befehle und ihre Wirkung stehen im [README, Abschnitt „Wartung“](../../R
 
 **Voraussetzungen:** Es gibt eine vorherige Version. Jedes Image hat ein eigenes Tag, die vorherigen bleiben auf der VM liegen. `sudo docker images <slug>` zeigt sie.
 
-**Schritte:**
+**Automatisch:** Wird eine neue Version beim Einspielen nicht healthy, holt `make deploy` die vorherige Version mit ihren Daten selbst zurück („Rückfall auf <image>“, [README](../../README.md#update-und-rückfall)). Das gilt nur für Apps mit einem Container, nicht mit `compose.yml`.
 
-<!-- TODO: Schritte ergänzen. Das Repository enthält keinen Befehl dafür. Geplant: deploy.sh rollback --env <stage|prod> --slug <slug> --by <user> (claude-proposal/09-pipeline-and-deploy.md §5.2). -->
+**Schritte von Hand** (die neue Version ist healthy, macht aber Probleme), auf der VM als `sadmin`:
+
+1. Vorherige Version finden: `sudo docker images <repo>` zeigt die Tags. Das Image der vorherigen Version muss als festes Tag oder Digest in GHCR liegen.
+2. Nur wenn die neue Version die Datenbank geändert hat (Migration): Daten von vor dem letzten Update zurückspielen. Sie liegen im Volume `app-<slug>-data-vorher`. Was seit dem Update geschrieben wurde, geht dabei verloren.
+
+   ```bash
+   sudo docker stop app-<slug>
+   sudo docker run --rm --network none --user 0:0 --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
+     -v app-<slug>-data-vorher:/von:ro -v app-<slug>-data:/nach --entrypoint sh <vorheriges-image> \
+     -c 'find /nach -mindepth 1 -delete && cp -a /von/. /nach/'
+   ```
+
+3. Vorherige Version einspielen, auf dem eigenen Rechner: `make deploy VM=<host> IMAGE=<vorheriges-image>`.
+
+**Achtung:** `app-<slug>-data-vorher` gilt nur bis zum nächsten `make deploy`, dann wird es überschrieben. Schritt 2 deshalb vor Schritt 3. Ältere Stände: nächtliche Sicherung ([Kapitel 8](#8-sichern)).
 
 ## 7. Beenden
 

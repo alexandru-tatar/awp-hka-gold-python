@@ -9,8 +9,11 @@
 #   VM (Standard, ZIEL=vm):
 #     Rechner:  Image bereitstellen (lokal bauen oder aus GHCR ziehen) --> docker save | gzip --> scp (Images + manifest.json)
 #     VM:       docker load --> Container app-<slug> neu starten --> warten auf "healthy" --> portal-deploy check --> register
+#               (Neustart mit tools/start-app.sh, per scp mitgeschickt: wird die neue Version nicht healthy, kommt die alte
+#               mit ihren Daten zurück, HKA-170; nur mit einem Container, nicht mit compose.yml)
 #   Lokal (ZIEL=lokal):
-#     Image bereitstellen --> Container app-<slug> neu starten --> warten auf "healthy" --> Manifest prüfen --> registrieren.
+#     Image bereitstellen --> Container app-<slug> neu starten (tools/start-app.sh, wie auf der VM) --> warten auf "healthy"
+#     --> Manifest prüfen --> registrieren.
 #     Prüfen und Registrieren laufen wie in portal-deploy auf der VM: Portal-Image ohne Netz, schreibgeschützt, ohne
 #     Capabilities. Image, Konfiguration und Ordner (Manifeste, Registry) liest das Skript aus dem laufenden Portal-Container;
 #     geschrieben wird nur im Container (UID des Portals), nie als eigener Benutzer.
@@ -325,9 +328,12 @@ if [ "$MODUS" = compose.yml ]; then
   fi
   STARTEN="$COMPOSE up -d --no-build --remove-orphans"
 else
+  # Update mit Rückfall (HKA-170): tools/start-app.sh stoppt die alte Version, kopiert ihre Daten, startet die neue und
+  # wartet auf healthy; sonst kommt die alte Version mit ihren Daten zurück. Meldungen auf stderr.
+  if [ "$ZIEL" = vm ]; then STARTER="~/deploy/$NAME/start-app.sh"; else STARTER="tools/start-app.sh"; fi
   STARTEN=$(cat <<EOF
 ${SUDO}docker compose -p $NAME down --remove-orphans >/dev/null 2>&1 || true
-${SUDO}docker run -d --name $NAME --network $PORTAL_NETZ --restart unless-stopped \\
+${SUDO}env PORTAL_LANG=$SPRACHE bash $STARTER $NAME --network $PORTAL_NETZ --restart unless-stopped \\
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \\
   --memory 512m --pids-limit 256 \\
   -v $NAME-data:/data \\
@@ -343,8 +349,16 @@ fi
 M_FEHLER=$(t FEHLER ERROR)
 M_UNHEALTHY=$(t "ist nicht healthy" "is not healthy")
 M_LOGZEILEN=$(t "Letzte Zeilen aus dem Log:" "Last log lines:")
-STARTEN_UND_WARTEN=$(cat <<EOF
+if [ "$MODUS" != compose.yml ]; then
+  STARTEN_UND_WARTEN=$(cat <<EOF
 echo "==> $(t "$NAME neu starten ($MODUS)" "restart $NAME ($MODUS)")"
+$STARTEN
+EOF
+)
+else
+  STARTEN_UND_WARTEN=$(cat <<EOF
+echo "==> $(t "$NAME neu starten ($MODUS)" "restart $NAME ($MODUS)")"
+echo "    $(t "Hinweis: Mit compose.yml gibt es keinen Rückfall auf die vorherige Version (nur mit einem Container, HKA-170)." "Note: with compose.yml there is no fallback to the previous version (only with one container, HKA-170).")"
 ${SUDO}docker rm -f $NAME >/dev/null 2>&1 || true
 $STARTEN
 echo "==> $(t "warten auf healthy" "wait for healthy")"
@@ -361,6 +375,7 @@ if [ "\$status" != healthy ]; then
 fi
 EOF
 )
+fi
 
 # ── Lokal: starten und registrieren ──────────────────────────────────────────
 
@@ -410,6 +425,8 @@ scp "$PAKET" "$ZIEL_HOST:~/deploy/$NAME.tar.gz"
 scp manifest.json "$ZIEL_HOST:~/manifests/$SLUG.json"
 if [ "$MODUS" = compose.yml ]; then
   scp compose.yml "$ERGAENZUNG" "$ZIEL_HOST:~/deploy/$NAME/"
+else
+  scp tools/start-app.sh "$ZIEL_HOST:~/deploy/$NAME/start-app.sh"
 fi
 
 # ── VM: einspielen und registrieren ──────────────────────────────────────────
