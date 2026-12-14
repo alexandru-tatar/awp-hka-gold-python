@@ -1,7 +1,8 @@
 """Prüfbericht für die Selbsttests des Golden Master (pytest-Plugin).
 
 Ersetzt die Punkte von pytest durch einen deutschen Bericht: Prüfbereiche, jede Prüfung mit
-Ergebnis, alle 41 Einzelregeln mit Stand, Gesamtergebnis. Der Bericht wird zusätzlich als
+Ergebnis, alle 41 Einzelregeln mit Stand, Gesamtergebnis. Drei Läufe nutzen ihn: Skills, Starter und
+Seiten (Seitenprüfung im Browser, HKA-81). Der Bericht wird zusätzlich als
 Markdown in `build/pruefberichte/` abgelegt, im Aufbau der Confluence-Vorlage „Prüfnachweis“
 (Vorlage B und Checkliste Code-Review, siehe pruefnachweis.py). Eine JSON-Zusammenfassung
 daneben nutzt `make check` für den gemeinsamen Prüfnachweis.
@@ -24,8 +25,31 @@ import pytest
 from common import ROOT, RULE_PREFIX, SKILL_NAMES, SKILLS_DIR, load_skill
 
 WIDTH = 100
-MARK = {"passed": "✔", "failed": "✘", "skipped": "○"}
-WORD = {"passed": "bestanden", "failed": "FEHLER", "skipped": "übersprungen"}
+# Art des Laufs: Titel im Nachweis, „Abdeckung … durch …“, „… geprüft“
+LAUF = {
+    "skills": ("Skills", "die Skills", "In den Skills"),
+    "starter": ("Starter", "den Starter", "Im Starter"),
+    "seiten": ("Seiten", "die Seitenprüfung", "In der Seitenprüfung"),
+}
+MARK = {"passed": "✔", "failed": "✘", "skipped": "○", "warned": "!"}
+WORD = {"passed": "bestanden", "failed": "FEHLER", "skipped": "übersprungen", "warned": "Warnung"}
+
+# Warnungen bestandener Tests (soll-Regeln der Seitenprüfung): nodeid → Meldungen, siehe warnung()
+WARNUNGEN: dict[str, list[str]] = {}
+
+
+def warnung(nodeid: str, text: str) -> None:
+    """Ein Test besteht, meldet aber eine Warnung; der Bericht zeigt sie mit „!“, der Lauf bleibt grün."""
+    WARNUNGEN.setdefault(nodeid, []).append(text)
+
+
+# Ausnahmen aus tests/seiten.json (Seitenprüfung): eigener Abschnitt im Bericht, siehe ausnahme()
+AUSNAHMEN: list[str] = []
+
+
+def ausnahme(text: str) -> None:
+    """Eine Ausnahme für den Abschnitt „Ausnahmen“ (eine Zeile, Folgezeilen eingerückt)."""
+    AUSNAHMEN.append(text)
 
 
 @dataclass
@@ -38,6 +62,8 @@ class Check:
     failed_cases: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
     skip_reason: str = ""
+    warned_cases: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -67,7 +93,7 @@ def short(text: str, width: int) -> str:
 def first_line(longrepr) -> str:
     crash = getattr(longrepr, "reprcrash", None)
     message = crash.message if crash else str(longrepr)
-    message = message.replace("AssertionError: ", "").strip()
+    message = message.replace("AssertionError: ", "").strip().removeprefix("Failed: ")  # pytest.fail(…)
     line = message.splitlines()[0] if message else "Prüfung fehlgeschlagen"
     if line.startswith("assert "):
         line = "Bedingung nicht erfüllt: " + line.removeprefix("assert ")
@@ -78,7 +104,8 @@ class Pruefbericht:
     def __init__(self, config: pytest.Config, titel: str, regel_modus: str) -> None:
         self.config = config
         self.titel = titel
-        self.regel_modus = regel_modus  # "skills": alle Regeln aus Sicht der Skills; "starter": Abdeckung im Starter
+        # "skills": alle Regeln aus Sicht der Skills; "starter" und "seiten": Abdeckung durch diesen Lauf
+        self.regel_modus = regel_modus
         self.checks: dict[str, Check] = {}
         self.order: list[str] = []
         self.case_param: dict[str, str] = {}
@@ -119,6 +146,12 @@ class Pruefbericht:
             check.outcome = "failed"
             check.failed_cases.append(case)
             check.messages.append(first_line(report.longrepr))
+        elif report.passed and report.when == "call" and report.nodeid in WARNUNGEN:
+            if check.outcome in ("passed", "skipped"):
+                check.outcome = "warned"
+            for text in WARNUNGEN[report.nodeid]:
+                check.warned_cases.append(case)
+                check.warnings.append(short(text, WIDTH - 12))
         elif report.skipped and check.outcome == "passed" and report.when in ("setup", "call"):
             check.outcome = "skipped"
             reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else ""
@@ -157,7 +190,7 @@ class Pruefbericht:
         for key in self.order:
             by_area[self.checks[key].bereich].append(self.checks[key])
         for number, (area, checks) in enumerate(by_area.items(), start=1):
-            done = sum(c.outcome == "passed" for c in checks)
+            done = sum(c.outcome in ("passed", "warned") for c in checks)
             add("")
             add(f" {number}. {area}  ({done}/{len(checks)})", bold=True)
             for c in checks:
@@ -170,19 +203,30 @@ class Pruefbericht:
                         add(f"       → {('[' + case + '] ') if case else ''}{message}", red=True)
                 elif c.outcome == "skipped":
                     add(f"       → übersprungen: {short(c.skip_reason, WIDTH - 22)}", yellow=True)
+                for case, message in zip(c.warned_cases, c.warnings, strict=False):
+                    add(f"       ! {('[' + case + '] ') if case else ''}Warnung: {message}", yellow=True)
 
+        if self.regel_modus == "seiten":
+            add("")
+            add(" Ausnahmen aus tests/seiten.json (Begründung Pflicht, im Review prüfen)", bold=True)
+            for text in AUSNAHMEN or ["keine"]:
+                for nr, teil in enumerate(text.splitlines()):
+                    add(f"   {'   ' if nr else ''}{short(teil, WIDTH - 6)}")
         add("")
         add(single)
         out += self.render_rules()
         add(single)
         failed = [c for c in self.checks.values() if c.outcome == "failed"]
         skipped = [c for c in self.checks.values() if c.outcome == "skipped"]
+        warned = sum(len(c.warnings) for c in self.checks.values())
         cases = sum(c.cases for c in self.checks.values())
         seconds = f"{time.time() - self.started:.2f}".replace(".", ",")
         verdict = "NICHT BESTANDEN" if failed else "BESTANDEN"
         add(
             f" Gesamtergebnis: {verdict}  ·  {len(self.checks)} Prüfungen ({cases} Einzelfälle)  ·  "
-            f"{len(failed)} Fehler  ·  {len(skipped)} übersprungen  ·  {seconds} s",
+            f"{len(failed)} Fehler  ·  {len(skipped)} übersprungen  ·  "
+            + (f"{warned} Warnungen  ·  " if warned else "")
+            + f"{seconds} s",
             bold=True,
             **({"red": True} if failed else {"green": True}),
         )
@@ -198,14 +242,20 @@ class Pruefbericht:
             out.append((f" Einzelregeln in den Skills ({len(rules)}, davon {must} „muss“)", {"bold": True}))
             out.append(("   Stand: ✔ Regel, Prüfung und Beispiele des Skills sind stimmig", {}))
         else:
+            durch, im = LAUF[self.regel_modus][1:]
             out.append(
-                (f" Abdeckung der Einzelregeln durch den Starter ({len(rules)}, davon {must} „muss“)", {"bold": True})
+                (f" Abdeckung der Einzelregeln durch {durch} ({len(rules)}, davon {must} „muss“)", {"bold": True})
             )
             covered = sum(self.rule_outcome(r) is not None for r in rules)
             out.append(
-                (f"   Im Starter geprüft: {covered} von {len(rules)}. Die übrigen prüfen Pipeline oder Prüfskript.", {})
+                (f"   {im} geprüft: {covered} von {len(rules)}. Die übrigen prüfen Pipeline oder Prüfskript.", {})
             )
-            out.append(("   Stand: ✔ bestanden · ✘ Fehler · ○ übersprungen · – hier nicht prüfbar", {}))
+            if self.regel_modus == "seiten":
+                pruefungen = json.loads((ROOT / "tools" / "seiten" / "pruefungen.json").read_text(encoding="utf-8"))
+                aus = [", ".join(p["regeln"]) or "weitere axe-Regeln" for p in pruefungen if not p["aktiv"]]
+                out.append((f"   Noch nicht aktiv (erste Version, pruefungen.json): {', '.join(aus)}", {}))
+            warnung_ = " · ! Warnung" if self.regel_modus == "seiten" else ""
+            out.append((f"   Stand: ✔ bestanden · ✘ Fehler{warnung_} · ○ übersprungen · – hier nicht prüfbar", {}))
         current = None
         for rule in rules:
             if rule.skill != current:
@@ -232,6 +282,8 @@ class Pruefbericht:
             return None
         if any(c.outcome == "failed" and self.blames(c, rule.id) for c in related):
             return "failed"
+        if any(c.warnings for c in related):
+            return "warned"
         if all(c.outcome == "skipped" for c in related):
             return "skipped"
         return "passed"
@@ -244,7 +296,8 @@ class Pruefbericht:
 
     @staticmethod
     def style(outcome: str | None) -> dict:
-        return {"passed": {"green": True}, "failed": {"red": True}, "skipped": {"yellow": True}}.get(outcome, {})
+        gelb = {"yellow": True}
+        return {"passed": {"green": True}, "failed": {"red": True}, "skipped": gelb, "warned": gelb}.get(outcome, {})
 
     def summary(self, lines: list[tuple[str, dict]]) -> dict:
         checks = list(self.checks.values())
@@ -258,6 +311,8 @@ class Pruefbericht:
             "einzelfaelle": sum(c.cases for c in checks),
             "fehler": fehler,
             "uebersprungen": sum(c.outcome == "skipped" for c in checks),
+            "warnungen": sum(len(c.warnings) for c in checks),
+            "ausnahmen": list(AUSNAHMEN),
             "regeln": {r.id: self.rule_outcome(r) for r in load_rules()},
             "bericht": [text for text, _ in lines],
         }
@@ -269,7 +324,7 @@ class Pruefbericht:
         datei = pruefnachweis.datei_fuer(slug, zeit)
         markdown, _, _ = pruefnachweis.render(
             {
-                "titel": "Skills" if self.regel_modus == "skills" else "Starter",
+                "titel": LAUF[self.regel_modus][0],
                 "befehle": [f"make check-{self.regel_modus}"],
                 "berichte": [bericht],
                 "nebenlaeufe": {},

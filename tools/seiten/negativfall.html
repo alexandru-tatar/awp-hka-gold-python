@@ -1,0 +1,13 @@
+<!--
+  Negativfall der Seitenprüfung (HKA-81, Abnahmekriterium 1). Verwaltete Datei, in beiden Golden Mastern byte-gleich.
+  Die Seitenprüfung baut dieses Stück in die erste Seite aus tests/seiten.json ein (vor </main>) und erwartet
+  genau die Befunde aus data-hka-erwartet als rot: fehlendes Label, Knopf „OK“, zu wenig Kontrast.
+-->
+<section data-hka-erwartet="R-A11Y-1:rot,R-A11Y-3:rot,R-UI-3:rot">
+  <h2>Negativfall</h2>
+  <form>
+    <div class="field"><input id="hka-negativfall-feld" name="feld"></div>
+    <div class="actions"><button type="submit" class="btn btn--primary">OK</button></div>
+  </form>
+  <p style="color: #bbbbbb">Grauer Text auf weißem Grund</p>
+</section>

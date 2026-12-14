@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <style>button, input, select, textarea { min-height: 44px; min-width: 44px; }</style>
+  <meta name="hka-erwartet" content="">
+  <title>Beispiel ohne Verstoß</title>
+</head>
+<body>
+<main>
+<h1>Anfrage senden</h1>
+<form method="post">
+  <label for="betreff">Betreff <span class="field__required">(Pflichtfeld)</span></label>
+  <input id="betreff" name="betreff" required>
+  <label for="text">Nachricht</label>
+  <textarea id="text" name="text"></textarea>
+  <div class="actions"><button type="submit" class="btn btn--primary">Senden</button></div>
+</form>
+<h2>Meine Anfragen</h2>
+<table>
+  <caption>Meine Anfragen</caption>
+  <thead><tr><th scope="col">Datum</th><th scope="col">Betreff</th></tr></thead>
+  <tbody><tr><td>01.12.2026</td><td>Bescheinigung</td></tr></tbody>
+</table>
+<button type="button" class="btn btn--secondary" data-dialog-open="loeschen">Löschen …</button>
+<dialog id="loeschen" aria-labelledby="loeschen-titel">
+  <form method="dialog">
+    <h2 id="loeschen-titel">Anfrage löschen?</h2>
+    <div class="dialog__actions">
+      <button value="cancel" class="btn btn--secondary">Abbrechen</button>
+      <button value="confirm" class="btn btn--primary">Löschen</button>
+    </div>
+  </form>
+</dialog>
+</main>
+</body>
+</html>

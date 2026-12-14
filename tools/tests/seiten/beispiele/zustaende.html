@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Zustände</title>
+  <!-- Ohne Befund im Ausgangszustand. Verstöße erst im Dialog und nach „Weiter“ (Selbsttest der Zustände) -->
+  <meta name="hka-erwartet" content="">
+  <style>button, input, select, textarea { min-height: 44px; min-width: 44px; }</style>
+</head>
+<body>
+  <main>
+    <h1>Zustände</h1>
+    <form>
+      <div class="field"><label for="name">Name</label><input id="name"></div>
+      <div class="actions"><button type="button" class="btn btn--secondary" id="weiter">Weiter</button></div>
+      <div id="mehr" hidden><input id="ohne-label"></div>
+    </form>
+    <button type="button" class="btn btn--link" data-dialog-open="frage">Frage stellen</button>
+    <dialog id="frage" aria-labelledby="frage-titel">
+      <form method="dialog">
+        <h2 id="frage-titel">Frage</h2>
+        <input id="frage-feld">
+        <div class="dialog__actions">
+          <button value="cancel" class="btn btn--secondary">Abbrechen</button>
+          <button value="confirm" class="btn btn--primary">Senden</button>
+        </div>
+      </form>
+    </dialog>
+  </main>
+  <script>
+    document.getElementById("weiter").addEventListener("click", () => {
+      if (document.getElementById("name").value) document.getElementById("mehr").hidden = false;
+    });
+    document.querySelector("[data-dialog-open]").addEventListener("click", (e) => {
+      document.getElementById(e.currentTarget.dataset.dialogOpen).showModal();
+    });
+  </script>
+</body>
+</html>

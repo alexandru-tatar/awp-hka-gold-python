@@ -1,0 +1,32 @@
+{
+  "fakultaeten": [
+    {"kuerzel": "IWI", "name": "Informatik und Wirtschaftsinformatik"},
+    {"kuerzel": "MMT", "name": "Maschinenbau und Mechatronik"}
+  ],
+  "studiengaenge": [
+    {"kuerzel": "INFB", "name": "Informatik (B)", "fakultaet": "IWI"},
+    {"kuerzel": "WIIB", "name": "Wirtschaftsinformatik (B)", "fakultaet": "IWI"},
+    {"kuerzel": "MABB", "name": "Maschinenbau (B)", "fakultaet": "MMT"}
+  ],
+  "fachsemester": {
+    "INFB": ["INFB.1.A", "INFB.1.B", "INFB.3"],
+    "WIIB": ["WIIB.1.A", "WIIB.1.B"],
+    "MABB": ["MABB.1"]
+  },
+  "raeume": ["E-101", "E-102", "E-103", "E-201", "LI-U16", "M-306", "M-U11"],
+  "nicht_freigegeben": ["MABB.1", "M-U11"],
+  "termine": [
+    {"wochentag": 0, "beginn": "08:00", "ende": "09:30", "veranstaltung": "Grundlagen der Programmierung", "kuerzel": "TEST101", "raeume": ["E-101"], "fachsemester": ["INFB.1.A", "INFB.1.B"]},
+    {"wochentag": 0, "beginn": "10:00", "ende": "11:30", "veranstaltung": "Seminar Datenbanken (Beispiel)", "kuerzel": "TEST103", "raeume": ["E-103"], "fachsemester": ["INFB.3"]},
+    {"wochentag": 0, "beginn": "11:30", "ende": "13:00", "veranstaltung": "Mathematik für Testzwecke", "kuerzel": "TEST102", "raeume": ["E-101"], "fachsemester": ["INFB.1.A", "WIIB.1.A"]},
+    {"wochentag": 1, "beginn": "08:00", "ende": "09:30", "veranstaltung": "Betriebswirtschaft (Beispiel)", "kuerzel": "TEST106", "raeume": ["E-102"], "fachsemester": ["WIIB.1.A", "WIIB.1.B"]},
+    {"wochentag": 1, "beginn": "09:45", "ende": "11:15", "veranstaltung": "Projektarbeit (Beispiel)", "kuerzel": "TEST107", "raeume": ["E-103"], "fachsemester": ["INFB.3"]},
+    {"wochentag": 1, "beginn": "13:00", "ende": "14:00", "veranstaltung": "Sprechstunde", "kuerzel": null, "raeume": ["E-102"], "fachsemester": []},
+    {"wochentag": 2, "beginn": "10:00", "ende": "11:30", "veranstaltung": "Algorithmen (Beispiel)", "kuerzel": "TEST108", "raeume": ["E-101"], "fachsemester": ["INFB.1.A", "INFB.1.B"]},
+    {"wochentag": 2, "beginn": "14:00", "ende": "16:00", "veranstaltung": "Reserviert", "kuerzel": null, "raeume": ["E-201"], "fachsemester": []},
+    {"wochentag": 3, "beginn": "08:00", "ende": "09:30", "veranstaltung": "Grundlagen der Programmierung (Übung)", "kuerzel": "TEST101", "raeume": ["E-201"], "fachsemester": ["INFB.1.B"]},
+    {"wochentag": 3, "beginn": "10:00", "ende": "12:00", "veranstaltung": "Elektronik-Labor (Beispiel)", "kuerzel": "TEST110", "raeume": ["LI-U16"], "fachsemester": ["INFB.3"]},
+    {"wochentag": 4, "beginn": "08:00", "ende": "09:30", "veranstaltung": "Statistik (Beispiel)", "kuerzel": "TEST111", "raeume": ["E-103", "E-102"], "fachsemester": ["WIIB.1.A", "WIIB.1.B"]},
+    {"wochentag": 4, "beginn": "09:45", "ende": "11:15", "veranstaltung": "Mechanik (Beispiel)", "kuerzel": "TEST109", "raeume": ["M-306"], "fachsemester": ["MABB.1"]}
+  ]
+}

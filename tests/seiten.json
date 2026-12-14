@@ -1,0 +1,6 @@
+{
+  "seiten": [
+    { "pfad": "/", "personen": ["student-test", "student-empty"] }
+  ],
+  "keine_seiten": { "/status": "liefert JSON (Statusseite des SDK, HKA-71)" }
+}

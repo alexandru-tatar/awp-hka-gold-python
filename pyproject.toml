@@ -17,6 +17,7 @@ dev = [
     "pytest==9.1.1",
     "httpx2>=2.16.0",  # Test-Client von FastAPI
     "ruff>=0.15",
+    "playwright==1.65.1",
 ]
 
 [tool.uv]

@@ -46,3 +46,33 @@ def test_texte_in_beiden_sprachen():
 
     assert set(TEXTS) == {"de", "en"}
     assert set(TEXTS["de"]) == set(TEXTS["en"])
+
+
+# Statusseite <base>/status (HKA-71): gleiche Fälle wie tests/app.test.js im JavaScript-Golden-Master.
+BUILD = {
+    "PORTAL_IMAGE_TAG": "test-20261125-1430",
+    "PORTAL_IMAGE_CREATED": "2026-11-25T14:30:00+01:00",
+    "PORTAL_IMAGE_REVISION": "a1b2c3d",
+}
+
+
+def test_status_ohne_build_daten_unbekannt(client, as_student, monkeypatch):
+    for name in BUILD:
+        monkeypatch.delenv(name, raising=False)
+    response = client.get("/status", headers=as_student)
+    assert response.status_code == 200
+    data = response.json()
+    assert sorted(data) == ["app", "commit", "gebaut", "tag"]
+    assert (data["tag"], data["gebaut"], data["commit"]) == ("unbekannt", "unbekannt", "unbekannt")
+
+
+def test_status_mit_build_daten(client, as_student, monkeypatch):
+    for name, value in BUILD.items():
+        monkeypatch.setenv(name, value)
+    data = client.get("/status", headers=as_student).json()
+    erwartet = ("test-20261125-1430", "2026-11-25T14:30:00+01:00", "a1b2c3d")
+    assert (data["tag"], data["gebaut"], data["commit"]) == erwartet
+
+
+def test_status_verlangt_anmeldung(client):
+    assert client.get("/status").status_code == 401

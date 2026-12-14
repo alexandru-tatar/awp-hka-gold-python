@@ -101,3 +101,7 @@ Als Nachweis die Ausgaben aus Schritt 2 bis 4 in den Prüfnachweis im Jira-Ticke
 - STUFE=prod geht auch mit make deploy. Soll ein prod-Image auf die Test-VM dürfen? Der Übergang Test → Produktion ist nicht Teil von HKA-65.
 - Der GHCR-Workflow aus HKA-57 (Branch HKA-57, .github/workflows/image.yml) setzt die Tags latest und sha-<commit>, nicht dieses Schema.
 -->
+
+## Stand in der laufenden App (HKA-71)
+
+Die App selbst sieht keine Labels. `tools/deploy.sh` gibt deshalb beim Start drei Umgebungsvariablen mit: `PORTAL_IMAGE_TAG` (Tag aus der Image-Referenz), `PORTAL_IMAGE_CREATED` und `PORTAL_IMAGE_REVISION` (aus den Labels). Die Statusseite `<base>/status` des Portal-SDK zeigt sie an. Werte, die nicht ins Format passen, werden leer übergeben; die Seite zeigt dann „unbekannt“.

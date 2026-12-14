@@ -43,8 +43,7 @@ MAKE_PLANNED = {"template-update"}  # Architekturvorschlag 07 §1, noch nicht um
 
 # Dateien, auf die die Skills verweisen, die es im Starter noch nicht gibt (Phase 2)
 PATHS_PLANNED = {
-    "AGENTS.md",
-    "AGENTS.local.md",
+    "AGENTS.local.md",  # optional, legt das App-Team an (docs/ki-werkzeuge.md)
     ".devcontainer/",
     "docs/schnittstellen/noten.md",
     "docs/schnittstellen/mail.md",
@@ -95,6 +94,18 @@ def test_kopf(name):
 def test_beschreibungen_verschieden():
     descriptions = [s.meta["description"] for s in SKILLS.values()]
     assert len(set(descriptions)) == len(descriptions)
+
+
+# Ein Klon unter Windows kann CRLF enthalten (HKA-149): Kopf und Abschnitte müssen genauso erkannt werden.
+@pruefung("Kopf und Aufbau", "Skill mit CRLF-Zeilenenden wird wie mit LF gelesen")
+def test_skill_mit_crlf(tmp_path):
+    lf = (SKILLS_DIR / "design" / "SKILL.md").read_text(encoding="utf-8")
+    (tmp_path / "design").mkdir()
+    (tmp_path / "design" / "SKILL.md").write_bytes(lf.replace("\n", "\r\n").encode("utf-8"))
+    crlf = load_skill(tmp_path, "design")
+    assert crlf.meta == SKILLS["design"].meta
+    assert crlf.sections == SKILLS["design"].sections
+    assert "\r" not in crlf.text
 
 
 # ── Aufbau ───────────────────────────────────────────────────────────────────

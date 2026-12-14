@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <style>button, input, select, textarea { min-height: 44px; min-width: 44px; }</style>
+  <meta name="hka-erwartet" content="R-A11Y-3:rot">
+  <title>Label nur für Screenreader</title>
+</head>
+<body>
+<main>
+<h1>Suche</h1>
+<form method="get">
+  <label for="suche" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">Suchbegriff</label>
+  <input id="suche" name="suche">
+  <div class="actions"><button type="submit" class="btn btn--primary">Suchen</button></div>
+</form>
+</main>
+</body>
+</html>

@@ -122,8 +122,13 @@ A = automatisch, H = halbautomatisch (eine Person bestätigt), M = manuell (eine
 | R-UI-6 | M (`prf`) |
 | R-UI-7 | M (`prf`; automatisch: `lang` ist `de` oder `en`, beide Sprachen haben dieselben Textschlüssel, in deutschen Texten keine englischen Standardwörter wie „Submit") |
 
+**Seitenprüfung im Browser** (`make check-seiten`, Teil von `make check`): Jede Seite aus `tests/seiten.json` wird mit Testdaten auf Deutsch und Englisch im Browser geprüft, auch jeder Dialog, den ein Knopf mit `data-dialog-open` öffnet. In der ersten Version machen nur R-UI-2 (Dialog: genau zwei Knöpfe, „Abbrechen“ links) und R-UI-3 (Knopf „OK“, „Ja“, „Nein“, „Yes“ oder „No“) die Prüfung rot; die Regeln zur Barrierefreiheit stehen im Skill `barrierefreiheit`.
+
+**Ausnahmen nur mit Begründung.** Lässt sich ein Befund nicht beheben, tragen Sie in `tests/seiten.json` unter `ausnahmen` je Ausnahme `regel`, `seite`, `element` (CSS-Selektor des einen Elements) und `begruendung` ein. Ohne Begründung wird die Prüfung rot. Eine Ausnahme für eine ganze Regel oder eine ganze Seite gibt es nicht. Der Prüfbericht listet jede Ausnahme in einem eigenen Abschnitt; im Review wird jede Begründung geprüft.
+
 ## Vor dem Abschluss
 
+- [ ] Jede Ausnahme in `tests/seiten.json` hat eine Begründung
 - [ ] Keine eigene `<nav>`
 - [ ] Jeder Dialog hat genau zwei Knöpfe, der Titel ist eine Frage
 - [ ] Jeder Knopf nennt ein Verb; kein „OK“, kein „Ja“

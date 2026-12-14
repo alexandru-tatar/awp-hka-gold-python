@@ -4,7 +4,7 @@ Golden Master für Portal-Apps in Python (FastAPI). Der Starter enthält eine le
 
 ## Entwickeln im DevContainer
 
-Für die Entwicklung empfehlen wir den vorbereiteten DevContainer. Python, uv und Make müssen dafür nicht auf dem eigenen Rechner installiert werden. Die Einrichtung und Nutzung beschreibt die [DevContainer-Anleitung](.devcontainer/README.md).
+Für die Entwicklung empfehlen wir den vorbereiteten DevContainer. Python, uv und Make müssen dafür nicht auf dem eigenen Rechner installiert werden; nur `make docker` und `make deploy` laufen auf dem eigenen Rechner (siehe [Wo die Befehle laufen](#wo-die-befehle-laufen)). Die Einrichtung und Nutzung beschreibt die [DevContainer-Anleitung](.devcontainer/README.md).
 
 ## Projekt konfigurieren
 
@@ -23,9 +23,16 @@ Zuerst in `manifest.json` Name und Menütext auf Deutsch und Englisch (`name`, `
 
 Bei Entwicklung ohne DevContainer benötigen Sie [`uv`](https://docs.astral.sh/uv/). Python 3.14 holt `uv` dann selbst.
 
+### Wo die Befehle laufen
+
+- `make dev`, `make start`, `make test`, `make lint` und `make check` laufen im DevContainer. Dort ist alles installiert.
+- `make docker`, `make deploy` und `make deploy-local` laufen auf dem eigenen Rechner (dem Host), nicht im DevContainer. Dort brauchen Sie bash, make und Docker mit Buildx, für `make deploy` zusätzlich ssh und scp. make kommt unter Linux über die Paketverwaltung (z. B. `sudo apt install make`), unter macOS mit den Command Line Tools (`xcode-select --install`).
+- **Windows:** Führen Sie diese Befehle in einem **WSL2-Terminal** aus (z. B. Ubuntu aus `wsl --install`), mit eingeschalteter WSL-Integration in Docker Desktop. make installieren Sie dort mit `sudo apt install make`. Nicht in PowerShell oder cmd: Dort fehlt make, und `bash` kann die bash aus WSL starten statt der erwarteten. In Git Bash geht es ohne make mit `bash tools/build-image.sh`, `VM=<host> bash tools/deploy.sh` und `ZIEL=lokal bash tools/deploy.sh`; dieser Weg ist unter Windows nicht getestet.
+- `make sdk-update` (Wartung durch das Plattform-Team) braucht zusätzlich rsync, also Linux, macOS oder WSL2.
+
 ## Auf die Test-VM bringen
 
-Erst nach Merge auf `main`. Auf dem eigenen Rechner (nicht im DevContainer), mit VPN im Hochschulnetz:
+Erst nach Merge auf `main`. Auf dem eigenen Rechner (nicht im DevContainer, unter Windows im WSL2-Terminal, siehe [Wo die Befehle laufen](#wo-die-befehle-laufen)), mit VPN im Hochschulnetz:
 
 ```bash
 make deploy VM=iwi-hean-05.hs-karlsruhe.de
@@ -36,6 +43,7 @@ Das Skript `tools/deploy.sh` baut das Image wie `make docker` (`linux/amd64`) un
 - Voraussetzung: Zugang als `sadmin` (ssh, sudo). `slug` in `manifest.json` ist nicht mehr `meine-app`.
 - Fertiges Image statt lokal bauen: `make deploy VM=… IMAGE=ghcr.io/<owner>/<repo>@sha256:…`. Erlaubt sind ein festes Tag oder ein Digest, `latest` lehnt das Skript ab.
 - Welches Image eingespielt wurde, nennt die letzte Zeile der Ausgabe. Aufbau des Tags und Labels: [Image-Tag](docs/image-tag.md).
+- Der Container läuft in der Zeitzone Europe/Berlin, auch mit `IMAGE=…` und `compose.yml` ([Zeitzone](docs/zeitzone.md)).
 - Weitere Einstellungen stehen oben in `tools/deploy.sh`.
 
 ### Mehrere Container (optional)
@@ -68,6 +76,7 @@ Die App speichert ihre Daten in SQLite: `$DATA_DIR/app.db`, im Container `/data/
 - **Test:** zu jeder Migration ein Test, der eine alte Datenbank migriert und prüft, dass die Daten erhalten bleiben (Vorlage: `tests/test_db.py`).
 - **Doppelte Einträge** verhindert eine `UNIQUE`-Regel, z. B. `UNIQUE (raum, datum, zeitfenster)` gegen Doppelbuchungen, nicht eine Abfrage vorher.
 - **async-Routen:** Datenbankarbeit in eine normale Funktion (`def`) legen und mit `await run_in_threadpool(...)` aufrufen.
+- **Sicherung:** Die Test-VM sichert `/data` jede Nacht und prüft dabei jede Datenbank; den Stand zeigt das Portal unter `/_portal/status`. Sichern und Wiederherstellen von Hand: [Betriebsanleitung, Kapitel 8](docs/betrieb/betriebsanleitung.md#8-sichern).
 
 Regeln für die KI: Skill `portal`, Regel R-PORT-8.
 
@@ -92,6 +101,7 @@ src/app/db.py          Datenbank (SQLite) und MIGRATIONS; nur MIGRATIONS ergänz
 src/app/templates/     Jinja2-Vorlagen (nur Seiteninhalt)
 src/app/static/app.css eigenes CSS (nur Variablen des Portals)
 tests/                 Tests (pytest), tests/test_db.py: Migration mit alter Datenbank
+tests/seiten.json      Seiten, Testpersonen, Zustände und Ausnahmen für make check-seiten
 data/                  lokale Daten ohne DATA_DIR (nicht im Repository)
 platform_sdk/          Portal-Bibliothek (verwaltet, nicht ändern; vorläufige Fassung 1.2.1-dev)
 .agents/skills/        Regeln für die KI
@@ -101,7 +111,58 @@ platform_sdk/          Portal-Bibliothek (verwaltet, nicht ändern; vorläufige 
 
 `make lock` schreibt die Abhängigkeiten in `uv.lock` neu.
 
+`make browser` lädt Chromium für die Seitenprüfung (einmal je Rechner, etwa 280 MB, nach `~/.cache/ms-playwright`; beide Golden Master nutzen denselben Browser).
+
 `make sdk-update` ersetzt `platform_sdk/` durch die freigegebene Kopie aus dem Portal-Repository (`../portal/sdk/dist/python/platform_sdk`, dort mit `make sdk-release` gebaut). Andere Quelle: `make sdk-update SDK_DIST=…`.
+
+## Seitenprüfung im Browser
+
+`make check-seiten` (Teil von `make check` und der Pipeline) startet die App wie `make dev` mit Testdaten, öffnet jede Seite in Chromium auf Deutsch und auf Englisch und prüft sie mit axe-core und den Regeln der HKA. Geprüft werden die Seite selbst, jeder Dialog, den ein Knopf mit `data-dialog-open` öffnet, und die eigenen Zustände aus `tests/seiten.json`.
+
+In der ersten Version (HKA-81) machen nur diese Befunde die Prüfung rot:
+
+- Kontrast unter 4,5 : 1 (R-A11Y-1)
+- Formularfeld ohne sichtbare Beschriftung (R-A11Y-3)
+- Bild ohne Alternativtext (R-A11Y-7)
+- Dialog nicht mit genau zwei Knöpfen oder „Abbrechen“ nicht links (R-UI-2)
+- Knopf „OK“, „Ja“, „Nein“, „Yes“ oder „No“ (R-UI-3)
+
+Chromium laden Sie einmal je Rechner mit `make browser` (im Dev Container geschieht das automatisch).
+
+`tests/seiten.json` gehört der App. Jede GET-Adresse der App steht dort, sonst wird die Prüfung rot. Beispiel:
+
+```json
+{
+  "seiten": [
+    { "pfad": "/", "personen": ["student-test", "student-empty"] },
+    {
+      "pfad": "/noten/7",
+      "zustaende": [
+        {
+          "name": "Fehler im Formular",
+          "schritte": [{ "fuelle": "#note", "wert": "x" }, { "klick": "button[type=submit]" }, { "warte": ".field__error" }]
+        }
+      ]
+    }
+  ],
+  "keine_seiten": { "/export.csv": "liefert CSV, keine Seite" },
+  "ausnahmen": [
+    { "regel": "R-A11Y-1", "seite": "/", "element": ".amtlicher-hinweis", "begruendung": "Farbe vom Amt vorgegeben, Klärung in HKA-999" }
+  ]
+}
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `seiten[].pfad` | Adresse der Seite; bei einer Route mit Parametern eine Beispieladresse |
+| `seiten[].personen` | Testpersonen (Standard: die erste); je Person ein Durchlauf |
+| `seiten[].zustaende` | eigene Zustände: Seite neu laden, Schritte `klick`, `fuelle` (mit `wert`) und `warte` mit je einem CSS-Selektor, dann prüfen |
+| `keine_seiten` | GET-Adressen, die kein HTML liefern, mit Grund |
+| `ausnahmen` | je Ausnahme `regel`, `seite`, `element` (CSS-Selektor) und `begruendung`, alle Pflicht |
+
+**Ausnahmen nur mit Begründung.** Ohne Begründung wird die Prüfung rot. Eine Ausnahme gilt für ein Element auf einer Seite; einen Schalter für eine ganze Regel oder Seite gibt es nicht. Der Prüfbericht listet jede Ausnahme im Abschnitt „Ausnahmen“, im Review wird jede Begründung geprüft.
+
+Der Prüfbericht nennt je Fall Sprache, Seite, Zustand, Regel-ID und Element. Alle Befunde stehen in `build/pruefberichte/seiten-befunde-aktuell.md`, die Ausgabe der App in `build/pruefberichte/seiten-app.log`. Eine Regel später dazunehmen: `tools/seiten/README.md`.
 
 ## Selbsttests des Golden Master (Plattform-Team)
 
@@ -110,8 +171,9 @@ Getrennt von den Tests der App in `tests/`. Sie laufen nicht mit `make test`.
 | Befehl | Was geprüft wird |
 |---|---|
 | `make check-skills` | `.agents/skills/`: Kopf, Regeln und Prüfungen (40 / 33 / 7), Zählung im README, Python- und JSON-Beispiele, Verweise auf Befehle und Dateien, Ruff-Verbote, Beispielantworten, Satzlänge, Gleichlauf mit `awp-hka-gold-js` |
-| `make check-starter` | Aufbau, Manifest, Abhängigkeiten, Ruff-Verbote, `Dockerfile`, Gerüst der App, Vorlagen und CSS, 401 auf jeder Route, Portal-Bibliothek, Image-Tag und Deploy (mit Platzhaltern für `docker`, `ssh`, `scp`), Gleichlauf mit `awp-hka-gold-js`. Mit `CHECK_DOCKER=1` zusätzlich Container bauen und starten, dazu zwei Images in derselben Minute |
-| `make check` | beide Selbsttests, dazu `make lint` und `make test`; schreibt den gemeinsamen Prüfnachweis. Läuft nach einem Fehler weiter, damit der Nachweis immer entsteht |
+| `make check-starter` | Aufbau, Manifest, Abhängigkeiten, Ruff-Verbote, `Dockerfile`, Gerüst der App, Vorlagen und CSS, 401 auf jeder Route, Portal-Bibliothek, Image-Tag und Deploy (mit Platzhaltern für `docker`, `ssh`, `scp`), Zeitzone Europe/Berlin mit Negativfall, Gleichlauf mit `awp-hka-gold-js`. Mit `CHECK_DOCKER=1` zusätzlich Container bauen und starten (auch `date +%Z`), dazu zwei Images in derselben Minute |
+| `make check-seiten` | jede Seite aus `tests/seiten.json` im Browser (siehe oben), Prüfregeln an Beispielseiten (auch die noch nicht aktiven), Negativfall: eingebautes fehlendes Label, „OK“ und zu wenig Kontrast müssen rot werden, Gleichlauf mit `awp-hka-gold-js` |
+| `make check` | alle drei Selbsttests, dazu `make lint` und `make test`; schreibt den gemeinsamen Prüfnachweis. Läuft nach einem Fehler weiter, damit der Nachweis immer entsteht |
 
 Jeder Befehl gibt einen deutschen Prüfbericht aus (Prüfbereiche, jede Prüfung mit Ergebnis und betroffenen Einzelregeln, alle 41 Einzelregeln mit Stand, Gesamtergebnis) und speichert ihn im Aufbau der Confluence-Vorlage [„Vorlage: User Story, Akzeptanzkriterien und Prüfnachweis“](https://hka-awp.atlassian.net/wiki/spaces/HKA/pages/19922945):
 
@@ -122,8 +184,9 @@ Jeder Befehl gibt einen deutschen Prüfbericht aus (Prüfbereiche, jede Prüfung
 Dateien in `build/pruefberichte/`:
 
 - `pruefnachweis-aktuell.md` (letzter `make check`, an das Ticket hängen), `pruefnachweis-<Datum_Uhrzeit>.md` (jeder Lauf)
-- `pruefbericht-<skills|starter>-aktuell.md` und `-<Datum_Uhrzeit>.md` (einzelne Selbsttests), `-aktuell.json` (Zusammenfassung für `make check`)
-- `<skills|starter>.xml` (JUnit, für die Pipeline)
+- `pruefbericht-<skills|starter|seiten>-aktuell.md` und `-<Datum_Uhrzeit>.md` (einzelne Selbsttests), `-aktuell.json` (Zusammenfassung für `make check`)
+- `<skills|starter|seiten>.xml` (JUnit, für die Pipeline)
+- `seiten-befunde-aktuell.md` (alle Befunde der Seitenprüfung), `seiten-app.log` (Ausgabe der App)
 
 In der Pipeline (GitHub Actions) setzt der Nachweis den Link zum Lauf und zum Pull Request selbst ein.
 

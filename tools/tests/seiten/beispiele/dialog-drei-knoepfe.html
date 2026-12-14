@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <style>button, input, select, textarea { min-height: 44px; min-width: 44px; }</style>
+  <meta name="hka-erwartet" content="R-UI-2:rot">
+  <title>Dialog mit drei Knöpfen</title>
+</head>
+<body>
+<main>
+<h1>Datei</h1>
+<dialog id="frage" aria-labelledby="frage-titel">
+  <form method="dialog">
+    <h2 id="frage-titel">Datei löschen?</h2>
+    <div class="dialog__actions">
+      <button value="cancel" class="btn btn--secondary">Abbrechen</button>
+      <button value="later" class="btn btn--secondary">Später</button>
+      <button value="confirm" class="btn btn--primary">Löschen</button>
+    </div>
+  </form>
+</dialog>
+</main>
+</body>
+</html>
