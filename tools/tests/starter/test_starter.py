@@ -96,6 +96,21 @@ def test_verweisdatei_ohne_eigene_regeln(path):
     assert nur_verweis, f"{path}: mehr als der Verweis auf AGENTS.md"
 
 
+WORKFLOW = ROOT / ".github" / "workflows" / "pruefung.yml"
+
+
+@pruefung("Aufbau", "Pipeline: Prüfnachweis als ein Kommentar im Pull Request, nur nötige Rechte (P4)")
+def test_pipeline_kommentar_mit_wenig_rechten():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert "pull_request_target" not in code, "pull_request_target ist nicht erlaubt"
+    rechte = re.findall(r"^( *)permissions:\n((?:\1  \S.*\n)+)", text, re.M)
+    blocks = [(len(indent), sorted(line.strip() for line in body.splitlines())) for indent, body in rechte]
+    assert blocks == [(0, ["contents: read"]), (4, ["contents: read", "pull-requests: write"])], blocks
+    assert re.search(r"^  kommentar:\n(?:    .*\n)*?    needs: check\n", text, re.M), "Job kommentar nach check fehlt"
+    assert "<!-- pruefnachweis -->" in text and "-X PATCH" in text, "Kommentar wird nicht ersetzt"
+
+
 @pruefung("Aufbau", "Befehle dev, start, test, lint, docker, lock, sdk-update")
 def test_make_befehle():
     assert {"dev", "start", "test", "lint", "docker", "lock", "sdk-update"} <= make_targets()
