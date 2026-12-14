@@ -3,7 +3,9 @@
 # Wartung: make lock | sdk-update | browser
 # Selbsttests des Golden Master (Plattform-Team): make check | check-skills | check-starter | check-seiten
 
-export PYTHONPATH := .:src
+# Trennzeichen wie das Betriebssystem: Python unter Windows erwartet ";" (OS=Windows_NT, z. B. in Git Bash; HKA-149),
+# sonst ":". Im DevContainer und in WSL ist OS nicht gesetzt.
+export PYTHONPATH := .$(if $(filter Windows_NT,$(OS)),;,:)src
 # Gebaute SDK-Kopie aus dem Portal-Repository (dort: make sdk-release)
 SDK_DIST ?= ../portal/sdk/dist/python/platform_sdk
 

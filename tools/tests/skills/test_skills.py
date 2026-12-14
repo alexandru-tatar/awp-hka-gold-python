@@ -96,6 +96,18 @@ def test_beschreibungen_verschieden():
     assert len(set(descriptions)) == len(descriptions)
 
 
+# Ein Klon unter Windows kann CRLF enthalten (HKA-149): Kopf und Abschnitte müssen genauso erkannt werden.
+@pruefung("Kopf und Aufbau", "Skill mit CRLF-Zeilenenden wird wie mit LF gelesen")
+def test_skill_mit_crlf(tmp_path):
+    lf = (SKILLS_DIR / "design" / "SKILL.md").read_text(encoding="utf-8")
+    (tmp_path / "design").mkdir()
+    (tmp_path / "design" / "SKILL.md").write_bytes(lf.replace("\n", "\r\n").encode("utf-8"))
+    crlf = load_skill(tmp_path, "design")
+    assert crlf.meta == SKILLS["design"].meta
+    assert crlf.sections == SKILLS["design"].sections
+    assert "\r" not in crlf.text
+
+
 # ── Aufbau ───────────────────────────────────────────────────────────────────
 
 

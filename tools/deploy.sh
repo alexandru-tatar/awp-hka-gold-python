@@ -72,6 +72,21 @@ fehler() { echo "$(t FEHLER ERROR): $*" >&2; exit 1; }
 abbruch() { local rc=$?; if [ "$rc" -ne 0 ]; then echo "$(t "Abbruch im Schritt" "Stopped in step"): $LETZTER" >&2; fi; }
 trap abbruch EXIT
 
+# Git Bash unter Windows (HKA-149): Ruft Git Bash ein Windows-Programm wie docker.exe auf, schreibt es Argumente mit "/" am
+# Anfang in Windows-Pfade um (--tmpfs /tmp, --config /opt/…, PORTAL_BASE_PATH=/apps/…, -v quelle:/ziel:ro). Das stimmt nur für
+# Pfade auf dem Rechner, nicht für Pfade im Container. ohne_pfadumschreibung schaltet das für einen Befehl ab. Linux und macOS
+# kennen die beiden Variablen nicht, dort ändert sich nichts.
+ohne_pfadumschreibung() { MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$@"; }
+# Pfad auf dem Rechner für docker -v, wenn die Umschreibung aus ist: Nur ein Pfad in MSYS-Form (/c/Users/…) wird mit cygpath
+# (gibt es nur in Git Bash, MSYS2 und Cygwin) zu C:/Users/…. Alles andere bleibt, auch Pfade, die Docker selbst geliefert hat
+# (unter Docker Desktop z. B. /run/desktop/mnt/host/c/…): Daraus würde cygpath einen falschen Pfad im Git-Ordner machen.
+host_pfad() {
+  case "$1" in
+    /[A-Za-z]/*) if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; return; fi ;;
+  esac
+  printf '%s\n' "$1"
+}
+
 ZIEL="${ZIEL:-vm}"
 IMAGE="${IMAGE:-}"
 PORTAL_NETZ="${PORTAL_NETZ:-hka-portal-apps}"
@@ -142,6 +157,8 @@ if [ "$ZIEL" = lokal ]; then
   REGISTRY_DIR=$(quelle /var/lib/portal/registry)
   [ -n "$MANIFESTS_DIR" ] && [ -n "$REGISTRY_DIR" ] && [ -n "$PORTAL_CONFIG_IN_IMAGE" ] \
     || fehler "$(t "Portal-Container ohne Ordner für Manifeste/Registry oder ohne PORTAL_CONFIG" "portal container without manifest/registry folders or without PORTAL_CONFIG")"
+  MANIFESTS_DIR=$(host_pfad "$MANIFESTS_DIR")
+  REGISTRY_DIR=$(host_pfad "$REGISTRY_DIR")
   echo "    $(t "Portal $PORTAL_IMAGE, Konfiguration $PORTAL_CONFIG_IN_IMAGE" "Portal $PORTAL_IMAGE, configuration $PORTAL_CONFIG_IN_IMAGE")"
 fi
 
@@ -348,7 +365,7 @@ if [ "$ZIEL" = lokal ]; then
   portal_registry() {  # $1 = check | register; Manifest auf der Standardeingabe
     local rw=ro
     if [ "$1" = register ]; then rw=rw; fi
-    docker run --rm -i \
+    ohne_pfadumschreibung docker run --rm -i \
       --network none --read-only --tmpfs /tmp \
       --cap-drop ALL --security-opt no-new-privileges \
       --memory 256m --pids-limit 64 \
@@ -361,7 +378,7 @@ if [ "$ZIEL" = lokal ]; then
   }
 
   schritt "$(t "Lokal starten" "Start locally")"
-  bash -c "set -euo pipefail
+  ohne_pfadumschreibung bash -c "set -euo pipefail
 $STARTEN_UND_WARTEN"
   schritt "$(t "Manifest prüfen" "Check manifest")"
   portal_registry check
