@@ -16,7 +16,7 @@ Die Pipeline prüft nur. Sie spielt nichts auf einen Server ein.
 
 ## Was sie prüft
 
-Ein Job mit dem Namen `check`. Er ist nur grün, wenn alles besteht:
+Ein Job mit dem Namen `check` (Pflicht-Check). Er ist nur grün, wenn alles besteht:
 
 1. **Secret-Scan** mit Gitleaks über den ganzen Verlauf des Zweigs.
 2. **Browser für die Seitenprüfung:** Chromium aus dem Cache oder neu geladen (`make browser BROWSER_FLAGS=--with-deps`, mit den Systembibliotheken). Der Cache gilt, solange sich die Lock-Datei nicht ändert.
@@ -27,6 +27,12 @@ Secret-Scan und `make check` laufen immer zu Ende, auch wenn einer rot ist. So e
 ## Wo das Ergebnis steht
 
 - **Seite des Laufs:** Prüfnachweis und Checkliste Code-Review in der Zusammenfassung.
+- **Kommentar im Pull Request** (P4, HKA-172): derselbe Prüfnachweis als **ein** Kommentar, mit Commit, Ergebnis
+  des Jobs `check` und Link zum Lauf. Ein neuer Lauf ersetzt ihn, es bleibt immer nur einer. Das macht ein eigener
+  Job `kommentar` nach `check`. Nur er darf in den Pull Request schreiben (`contents: read`, `pull-requests: write`);
+  `check` mit dem Code des Pull Requests darf nur lesen (`contents: read`). Es gibt kein `pull_request_target`. Bei
+  einem Pull Request aus einem Fork entfällt der Kommentar, weil GitHub dort keine Schreibrechte gibt. Den Aufbau
+  prüft ein Selbsttest des Starters.
 - **Artefakt `pruefberichte`** (30 Tage): `build/pruefberichte/` mit `pruefnachweis-aktuell.md` und den Prüfberichten. Den Prüfnachweis (Vorlage B) legt der Reviewer als Kommentar im Jira-Ticket an, ohne Jira-Ticket als Kommentar im Pull Request. Pull Request und Commit stehen schon darin.
 - **Maßgeblich ist dieser Nachweis der Pipeline**, nicht der aus einem lokalen `make check`: Lokal fehlt der Link zum Pull Request, und der Commit ist der Stand vor dem eigenen Commit. Die Datei unter `build/` kommt nie in den Pull Request (`.gitignore`); nicht von Hand kopieren.
 - Was der Reviewer zusätzlich selbst ausführt, zum Beispiel `make check`, nennt er im Prüfnachweis hinter „geprüft mit“ als Beleg.

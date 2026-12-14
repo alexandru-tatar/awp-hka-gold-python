@@ -4,7 +4,8 @@
 # Der Job heißt "check". Diesen Namen trägt der Branchschutz auf main als Pflicht-Check ein.
 # Ablauf: Code holen, Secret-Scan (Gitleaks), Browser für die Seitenprüfung,
 # make check (Selbsttests, Seitenprüfung, make lint, make test, Prüfnachweis),
-# Zusammenfassung und Prüfberichte als Artefakt. Beschreibung: docs/pipeline.md
+# Zusammenfassung und Prüfberichte als Artefakt. Bei Pull Requests danach der Prüfnachweis als ein Kommentar
+# (Job "kommentar", P4). Beschreibung: docs/pipeline.md
 
 name: Prüfung
 
@@ -172,3 +173,62 @@ jobs:
         run: |
           echo "::error::Gitleaks hat ein Geheimnis im Verlauf gefunden oder konnte nicht laufen. Siehe Schritt 'Secret-Scan (Gitleaks)'."
           exit 1
+
+  # P4 (HKA-172): Prüfnachweis als ein Kommentar im Pull Request. Eigener Job, damit nur er schreiben darf und der
+  # Code des Pull Requests (Job "check") weiter nur lesen kann. Kein pull_request_target: der Job liest nur das
+  # Artefakt von "check", nie den Code. Ein neuer Lauf ersetzt den Kommentar (erkannt an der Marke in der ersten Zeile).
+  # Bei Pull Requests aus einem Fork hat der Token keine Schreibrechte; dort entfällt der Kommentar.
+  kommentar:
+    name: Prüfnachweis als Kommentar
+    needs: check
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Prüfberichte holen
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: pruefberichte
+          path: pruefberichte
+
+      - name: Kommentar schreiben oder ersetzen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          LAUF: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ERGEBNIS: ${{ needs.check.result }}
+        run: |
+          set -euo pipefail
+          marke='<!-- pruefnachweis -->'
+          nachweis=pruefberichte/pruefnachweis-aktuell.md
+          {
+            echo "$marke"
+            echo "**Prüfnachweis** für ${SHA:0:7} · Job \`check\`: $ERGEBNIS · [Lauf und Artefakt]($LAUF)"
+            echo
+            if [ -f "$nachweis" ]; then
+              # wie die Zusammenfassung des Laufs; GitHub erlaubt höchstens 65536 Zeichen je Kommentar
+              awk '/^## 4\./ { exit } { print }' "$nachweis" > "$RUNNER_TEMP/teil.md"
+              head -c 60000 "$RUNNER_TEMP/teil.md"
+            else
+              echo "Kein Prüfnachweis erzeugt: make check ist nicht bis zum Ende gelaufen."
+            fi
+          } > "$RUNNER_TEMP/kommentar.md"
+          ids=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marke\"))) | .id")
+          erster=$(printf '%s\n' "$ids" | head -n 1)
+          if [ -n "$erster" ]; then
+            gh api --silent -X PATCH "repos/$REPO/issues/comments/$erster" -F "body=@$RUNNER_TEMP/kommentar.md"
+            # ältere Doppel (z. B. aus zwei gleichzeitigen Läufen) entfernen: es bleibt genau ein Kommentar
+            for id in $(printf '%s\n' "$ids" | tail -n +2); do
+              gh api --silent -X DELETE "repos/$REPO/issues/comments/$id"
+            done
+          else
+            gh api --silent -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/kommentar.md"
+          fi
