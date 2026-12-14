@@ -47,6 +47,16 @@ Das Skript `tools/deploy.sh` baut das Image wie `make docker` (`linux/amd64`) un
 - Der Container läuft in der Zeitzone Europe/Berlin, auch mit `IMAGE=…` und `compose.yml` ([Zeitzone](docs/zeitzone.md)).
 - Weitere Einstellungen stehen oben in `tools/deploy.sh`.
 
+### Update und Rückfall
+
+Läuft die App schon, ersetzt `make deploy` sie nur, wenn die neue Version gesund wird (`tools/start-app.sh`, HKA-170):
+
+1. Die alte Version wird gestoppt, aber nicht gelöscht. Ihre Daten werden in das Volume `app-<slug>-data-vorher` kopiert.
+2. Die neue Version startet und hat bis zu 60 s Zeit, `healthy` zu werden.
+3. Wird sie es, ist das Update fertig. Wird sie es nicht, kommt die alte Version mit den Daten von vorher zurück. Das Skript meldet „Rückfall auf <image>“, endet mit Fehler und registriert nichts.
+
+Während des Wechsels ist die App etwa 10–30 s nicht erreichbar. Alte und neue Version laufen nie gleichzeitig, weil die neue beim Start die Datenbank migrieren kann. Den Rückfall gibt es nur mit einem Container, nicht mit `compose.yml`. Zurück zur vorherigen Version nach einem erfolgreichen Update: [Betriebsanleitung, Kapitel 6](docs/betrieb/betriebsanleitung.md#6-zurücksetzen).
+
 ### Mehrere Container (optional)
 
 Standard ist ein Container. Braucht die App mehr, zum Beispiel eine kleine Datenbank, legen Sie `compose.yml` ins Repository. `make deploy` startet dann alle Services daraus. Pflicht ist ein Service `app`. Nur `app` ist für das Portal erreichbar, die anderen Services nur innerhalb der App.
@@ -64,7 +74,7 @@ volumes:
   db-daten:
 ```
 
-Härtung und Portal-Einstellungen für `app` setzt das Skript selbst. Es bricht ab bei: `ports`, `privileged`, `network_mode`, `cap_add`, Bind-Mounts (`./ordner:…`), eigenen Netzen und `build` bei anderen Services als `app`.
+Mit `compose.yml` gibt es keinen automatischen Rückfall auf die vorherige Version. Härtung und Portal-Einstellungen für `app` setzt das Skript selbst. Es bricht ab bei: `ports`, `privileged`, `network_mode`, `cap_add`, Bind-Mounts (`./ordner:…`), eigenen Netzen und `build` bei anderen Services als `app`.
 
 ## Daten und Migrationen
 
