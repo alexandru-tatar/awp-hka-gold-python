@@ -218,6 +218,61 @@ def test_dockerfile_kopiert_nur_das_noetige():
     assert set(copies) == {"/app/.venv", "platform_sdk", "src", "manifest.json"}
 
 
+# Zeitzone (HKA-66): ENV TZ in der letzten Stufe gilt für jeden Start des Images. Ohne Zeitzonendaten (tzdata) fiele
+# der Container trotz TZ still auf UTC zurück, darum prüft das Dockerfile beim Bauen, ob sie da sind.
+ZEITZONE = "Europe/Berlin"
+ZEITZONE_DATEN = f"RUN test -f /usr/share/zoneinfo/{ZEITZONE}"
+
+
+def zeitzone_fehler(dockerfile: str) -> list[str]:
+    """Was an der Zeitzone im Dockerfile fehlt, als Meldungen (leer = in Ordnung)."""
+    text = re.sub(r"\\\n", " ", dockerfile)  # Fortsetzungszeilen zusammenfügen
+    letzte_stufe = text[[m.start() for m in re.finditer(r"^FROM\s", text, re.M)][-1] :]
+    tz = None
+    for anweisung in re.findall(r"^ENV\s+(.*)$", letzte_stufe, re.M):
+        for name, wert in re.findall(r"""(\w+)=("[^"]*"|'[^']*'|\S+)""", anweisung):
+            if name == "TZ":
+                tz = wert.strip("\"'")
+    fehler = []
+    if tz is None:
+        fehler.append(f"Dockerfile: ENV TZ={ZEITZONE} fehlt in der letzten Stufe. Der Container liefe in UTC.")
+    elif tz != ZEITZONE:
+        fehler.append(f"Dockerfile: TZ={tz} statt TZ={ZEITZONE} in der letzten Stufe.")
+    if not re.search(rf"^{re.escape(ZEITZONE_DATEN)}\s", letzte_stufe, re.M):
+        fehler.append(f"Dockerfile: Prüfung der Zeitzonendaten ({ZEITZONE_DATEN}) fehlt in der letzten Stufe.")
+    return fehler
+
+
+@pruefung("Container", "Zeitzone Europe/Berlin: ENV TZ und Zeitzonendaten im Image (HKA-66, AK1)")
+def test_dockerfile_zeitzone():
+    fehler = zeitzone_fehler(DOCKERFILE)
+    assert not fehler, "\n".join(fehler)
+
+
+OHNE_ZEITZONE = {
+    "ohne-tz": (lambda d: d.replace("ENV TZ=Europe/Berlin\n", ""), "fehlt in der letzten Stufe"),
+    "tz-utc": (lambda d: d.replace("ENV TZ=Europe/Berlin\n", "ENV TZ=UTC\n"), "TZ=UTC statt"),
+    "tz-nur-im-builder": (
+        lambda d: d.replace("ENV TZ=Europe/Berlin\n", "").replace(
+            " AS builder\n", " AS builder\nENV TZ=Europe/Berlin\n"
+        ),
+        "fehlt in der letzten Stufe",
+    ),
+    "tz-spaeter-ueberschrieben": (lambda d: d + "ENV TZ=Etc/UTC\n", "TZ=Etc/UTC statt"),
+    "ohne-zeitzonendaten": (lambda d: d.replace(ZEITZONE_DATEN, "RUN true"), "Prüfung der Zeitzonendaten"),
+}
+
+
+@pruefung("Container", "Negativfall: Start ohne Zeitzone Europe/Berlin wird mit Meldung abgelehnt (HKA-66, AK3)")
+@pytest.mark.parametrize("fall", OHNE_ZEITZONE)
+def test_dockerfile_ohne_zeitzone_wird_abgelehnt(fall):
+    aendern, meldung = OHNE_ZEITZONE[fall]
+    geaendert = aendern(DOCKERFILE)
+    assert geaendert != DOCKERFILE, "Der Negativfall ändert das Dockerfile nicht"
+    fehler = zeitzone_fehler(geaendert)
+    assert any(meldung in f for f in fehler), fehler
+
+
 @pruefung("Container", "Kein Entwicklungsmodus im Betrieb (PF-107)")
 def test_kein_entwicklungsmodus_im_betrieb():
     """PF-107: PORTAL_DEV nur im Makefile (make dev), nie in Dateien, die in den Betrieb gehen."""
@@ -454,10 +509,15 @@ docker = pytest.mark.skipif(
 )
 
 
-@pruefung("Container im Betrieb", "Container: schreibgeschützt, UID 10001, gesund, 401", "R-PORT-2", "R-PORT-5")
+@pruefung(
+    "Container im Betrieb",
+    "Container: schreibgeschützt, UID 10001, gesund, 401, date +%Z ist CET oder CEST (HKA-66, AK1)",
+    "R-PORT-2",
+    "R-PORT-5",
+)
 @docker
 def test_container():
-    """ST4: läuft als 10001, schreibgeschützt, ohne Rechte, und wird gesund."""
+    """ST4: läuft als 10001, schreibgeschützt, ohne Rechte, in Europe/Berlin, und wird gesund."""
     image, name = "hka/portal-app:selftest", f"gold-py-selftest-{os.getpid()}"
     subprocess.run(["docker", "build", "--quiet", "--tag", image, "."], cwd=ROOT, check=True, capture_output=True)
     subprocess.run(
@@ -479,6 +539,8 @@ def test_container():
         assert status == "healthy"
         user = subprocess.run(["docker", "exec", name, "id", "-u"], capture_output=True, text=True).stdout.strip()
         assert user == "10001"
+        zone = subprocess.run(["docker", "exec", name, "date", "+%Z"], capture_output=True, text=True).stdout.strip()
+        assert zone in ("CET", "CEST"), f"date +%Z im Container: {zone or 'keine Ausgabe'} statt CET oder CEST (HKA-66)"
         with urllib.request.urlopen(url + "/healthz", timeout=2) as response:
             assert response.status == 200
         with pytest.raises(urllib.error.HTTPError) as exc:
@@ -511,6 +573,7 @@ case "$1" in
   image) grep -qxF "$3" "$FAKE_TAGS"; exit $? ;;
   tag) echo "$3" >> "$FAKE_TAGS" ;;
   save) echo "TAR" ;;
+  compose) case " $* " in *" config "*) echo '{"services": {"app": {}}}' ;; esac ;;
 esac
 """,
     # Das Skript, das deploy.sh mit "ssh -t … bash -c <skript>" auf der VM ausführt, landet in $FAKE_REMOTE.
@@ -699,6 +762,28 @@ def test_make_deploy_setzt_stand_fuer_statusseite(platzhalter, tmp_path):
     assert "-e PORTAL_IMAGE_REVISION=" in remote
 
 
+@pruefung("Image und Deploy", "make deploy startet mit TZ=Europe/Berlin, auch mit IMAGE und compose.yml (HKA-66, AK2)")
+@bash_und_make
+@pytest.mark.parametrize("modus", ["gebaut", "fertiges-image", "compose"])
+def test_make_deploy_setzt_zeitzone(platzhalter, tmp_path, modus):
+    kopie = deploy_kopie(tmp_path)
+    args = ["make", "-s", "deploy", "VM=vm.example.invalid"]
+    if modus == "fertiges-image":
+        args.append(f"IMAGE=ghcr.io/hka/app@{DIGEST}")
+    if modus == "compose":
+        (kopie / "compose.yml").write_text("services:\n  app:\n    build: .\n", encoding="utf-8")
+    result = platzhalter.run(*args, cwd=kopie, OWNER_REPO="hka/selbsttest-app", BAUZEIT="2026-11-25T14:30:00+01:00")
+    assert result.returncode == 0, result.stdout + result.stderr
+    if modus == "compose":
+        # compose.deploy.yml kommt nach compose.yml und überschreibt damit eine eigene Angabe für "app"
+        ergaenzung = (kopie / "build" / "deploy" / "compose.deploy.yml").read_text(encoding="utf-8")
+        app = re.search(r"^  app:\n(.*?)^(?!    )", ergaenzung, re.M | re.S).group(1)
+        assert "\n      TZ: Europe/Berlin\n" in app, "compose.deploy.yml: TZ: Europe/Berlin fehlt für app"
+    else:
+        remote = platzhalter.remote.read_text(encoding="utf-8")
+        assert "-e TZ=Europe/Berlin " in remote, "docker run auf der VM ohne -e TZ=Europe/Berlin"
+
+
 @pruefung("Image und Deploy", "make deploy mit IMAGE: festes Tag oder Digest, nie latest (AK5)")
 @bash_und_make
 @pytest.mark.parametrize(
@@ -800,6 +885,18 @@ def test_gleiche_pflichtdateien_manifest_sdk():
 def test_gleiche_werkzeuge(path):
     assert (JS_ROOT / path).is_file(), f"{path} fehlt in awp-hka-gold-js"
     assert (ROOT / path).read_bytes() == (JS_ROOT / path).read_bytes(), f"{path} weicht ab"
+
+
+@pruefung("Gleichlauf mit JavaScript", "Zeitzone im Dockerfile gleich gesetzt (HKA-66, AK4)")
+@js
+def test_gleiche_zeitzone():
+    def zeilen(text: str) -> list[str]:
+        return [z for z in text.splitlines() if re.search(r"\bTZ\b|zoneinfo|Zeitzone", z)]
+
+    js_dockerfile = js_text("Dockerfile")
+    assert zeilen(js_dockerfile), "Dockerfile in awp-hka-gold-js setzt keine Zeitzone"
+    assert zeilen(DOCKERFILE) == zeilen(js_dockerfile), "Zeilen zur Zeitzone weichen zwischen den Dockerfiles ab"
+    assert zeitzone_fehler(js_dockerfile) == []
 
 
 @pruefung("Gleichlauf mit JavaScript", "Gleiche Prüfbereiche im Prüfbericht")
