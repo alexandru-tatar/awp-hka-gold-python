@@ -29,6 +29,7 @@ Secret-Scan und `make check` laufen immer zu Ende, auch wenn einer rot ist. So e
 - **Seite des Laufs:** Prüfnachweis und Checkliste Code-Review in der Zusammenfassung.
 - **Artefakt `pruefberichte`** (30 Tage): `build/pruefberichte/` mit `pruefnachweis-aktuell.md` und den Prüfberichten. Den Prüfnachweis (Vorlage B) legt der Reviewer als Kommentar im Jira-Ticket an, ohne Jira-Ticket als Kommentar im Pull Request. Pull Request und Commit stehen schon darin.
 - **Maßgeblich ist dieser Nachweis der Pipeline**, nicht der aus einem lokalen `make check`: Lokal fehlt der Link zum Pull Request, und der Commit ist der Stand vor dem eigenen Commit. Die Datei unter `build/` kommt nie in den Pull Request (`.gitignore`); nicht von Hand kopieren.
+- Was der Reviewer zusätzlich selbst ausführt, zum Beispiel `make check`, nennt er im Prüfnachweis hinter „geprüft mit“ als Beleg.
 
 ## Branchschutz
 

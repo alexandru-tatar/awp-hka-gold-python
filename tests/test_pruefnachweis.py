@@ -1,4 +1,4 @@
-"""Prüfnachweis aus `make check`: Block im Format von Vorlage B 0.3 (HKA-91).
+"""Prüfnachweis aus `make check`: Block im Format von Vorlage B 0.4 (HKA-91).
 
 Gleiche erwartete Zeilen wie in tests/pruefnachweis.test.js im JavaScript-Golden-Master.
 """
@@ -18,7 +18,7 @@ PR = "https://github.com/beispiel/app/pull/7"
 def erwartet(pull_request_zeile: str) -> list[str]:
     return [
         "Prüfnachweis",
-        "Ergebnis: abgenommen / zurück an Umsetzung",
+        "Ergebnis: abgenommen / zurück an Umsetzung / nicht prüfbar",
         "Geprüft von, am:",
         pull_request_zeile,
         "AK1: ok / nicht ok / nur gelesen – geprüft mit: <Test, Befehl oder Link>",
@@ -41,22 +41,22 @@ def kontext(pull_request: str | None = None, commit: str | None = "abc1234", sau
 
 
 def test_ohne_pull_request_bleibt_feld_leer_und_commit_steht_da():
-    assert pruefnachweis.vorlage_b(kontext()) == erwartet("Pull Request: (Commit abc1234)")
+    assert pruefnachweis.vorlage_b(kontext()) == erwartet("Stand: (Commit abc1234)")
 
 
 def test_ohne_commit_steht_unbekannt():
-    assert pruefnachweis.vorlage_b(kontext(commit=None))[3] == "Pull Request: (Commit unbekannt)"
+    assert pruefnachweis.vorlage_b(kontext(commit=None))[3] == "Stand: (Commit unbekannt)"
 
 
 def test_pipeline_traegt_pull_request_und_commit_ein():
-    assert pruefnachweis.vorlage_b(kontext(pull_request=PR)) == erwartet(f"Pull Request: {PR} (Commit abc1234)")
+    assert pruefnachweis.vorlage_b(kontext(pull_request=PR)) == erwartet(f"Stand: {PR} (Commit abc1234)")
 
 
 def test_nachweis_ohne_offen_platzhalter_und_mit_block():
     markdown, konsole, _ = pruefnachweis.render(kontext())
     assert "[OFFEN]" not in markdown
     assert "[OFFEN]" not in "\n".join(konsole)
-    assert "\n".join(["```text", *erwartet("Pull Request: (Commit abc1234)"), "```"]) in markdown
+    assert "\n".join(["```text", *erwartet("Stand: (Commit abc1234)"), "```"]) in markdown
     assert "legt der Reviewer als Kommentar im Jira-Ticket an" in markdown
 
 

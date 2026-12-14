@@ -212,17 +212,17 @@ def bewerte(beleg, ctx: dict) -> tuple[bool, str]:
 
 
 def vorlage_b(ctx: dict) -> list[str]:
-    """Block „Vorlage B: Prüfnachweis“ (Version 0.3): genau die Zeilen aus Confluence.
+    """Block „Vorlage B: Prüfnachweis“ (Version 0.4): genau die Zeilen aus Confluence.
 
-    Der Lauf trägt nur Pull Request (aus der Pipeline, lokal leer) und Commit ein.
+    Der Lauf trägt unter „Stand“ nur Pull Request (aus der Pipeline, lokal leer) und Commit ein.
     """
     pull_request = ctx["ci"]["pull_request"]
     stand = f"(Commit {ctx['git']['commit'] or 'unbekannt'})"
     return [
         "Prüfnachweis",
-        "Ergebnis: abgenommen / zurück an Umsetzung",
+        "Ergebnis: abgenommen / zurück an Umsetzung / nicht prüfbar",
         "Geprüft von, am:",
-        f"Pull Request: {pull_request} {stand}" if pull_request else f"Pull Request: {stand}",
+        f"Stand: {pull_request} {stand}" if pull_request else f"Stand: {stand}",
         "AK1: ok / nicht ok / nur gelesen – geprüft mit: <Test, Befehl oder Link>",
         "AK2: ok / nicht ok / nur gelesen – geprüft mit: <Test, Befehl oder Link>",
         "Befunde: <[Muss] oder [Sollte] mit Datei oder Stelle, sonst „keine“>",
