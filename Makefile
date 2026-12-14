@@ -1,5 +1,5 @@
 # Verwaltete Datei: nicht verändern (sonst PF-108). Eigene Ergänzungen in AGENTS.local.md beschreiben.
-# Befehle für den Alltag: make dev | start | test | lint | docker | deploy | deploy-local
+# Befehle für den Alltag: make doctor | dev | start | test | lint | docker | deploy | deploy-local
 # Wartung: make lock | sdk-update | browser
 # Selbsttests des Golden Master (Plattform-Team): make check | check-skills | check-starter | check-seiten
 
@@ -9,7 +9,7 @@ export PYTHONPATH := .$(if $(filter Windows_NT,$(OS)),;,:)src
 # Gebaute SDK-Kopie aus dem Portal-Repository (dort: make sdk-release)
 SDK_DIST ?= ../portal/sdk/dist/python/platform_sdk
 
-.PHONY: dev start test lint docker deploy deploy-local lock sdk-update browser check check-skills check-starter check-seiten
+.PHONY: doctor dev start test lint docker deploy deploy-local lock sdk-update browser check check-skills check-starter check-seiten
 
 dev:     ## App mit Test-Anmeldung starten (http://localhost:8080)
 	PORTAL_DEV=1 uv run uvicorn app.main:app --reload --app-dir src --host 0.0.0.0 --port 8080
@@ -33,6 +33,9 @@ deploy:  ## App auf die Test-VM bringen: make deploy VM=<host> (tools/deploy.sh)
 
 deploy-local: ## App in den lokalen Stack bringen (Gateway-Repository: make server-up), dann http://localhost:18080/apps/<slug>/
 	ZIEL=lokal bash tools/deploy.sh
+
+doctor:  ## Eigenen Rechner prüfen: bash, make, Docker, Erweiterung Dev Containers, Speicher (tools/doctor.sh, auch ohne make)
+	@bash tools/doctor.sh
 
 lock:    ## Abhängigkeiten neu festschreiben (uv.lock)
 	uv lock --upgrade
