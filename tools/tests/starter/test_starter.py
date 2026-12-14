@@ -922,3 +922,577 @@ def test_gleiche_pruefbereiche():
         ours = areas((ROOT / "tools" / "tests" / py).read_text(encoding="utf-8"), r'@pruefung\(\s*"([^"]+)"')
         theirs = areas(js_text(f"tools/tests/{js_file}"), r'^pruefung\(\s*"([^"]+)"')
         assert ours == theirs, py
+
+
+# ── Einrichtung prüfen: make doctor (HKA-169) ────────────────────────────────
+# tools/doctor.sh läuft mit eigenem PATH: echte Grundbefehle als Verweise, Platzhalter für docker, code, df und uname.
+# So legt der Test fest, ob docker, make oder code "fehlen", unabhängig vom Rechner, auf dem er läuft.
+
+DOCTOR_GRUND = ("bash", "dirname", "grep", "awk", "mktemp", "cat", "rm", "sleep", "head", "tr")
+DOCTOR_PLATZHALTER = {
+    "docker": r"""#!/usr/bin/env bash
+case "$1" in
+  info)
+    case "${FAKE_DOCKER:-ok}" in
+      ok) echo "29.1.3 ${FAKE_DOCKER_RAM:-16000000000}" ;;
+      aus) echo "Cannot connect to the Docker daemon" >&2; exit 1 ;;
+      haengt) exec sleep 30 ;;
+    esac ;;
+esac
+""",
+    "code": r"""#!/usr/bin/env bash
+case "${FAKE_CODE:-ok}" in
+  haengt) exec sleep 30 ;;
+  fehler) echo "Fehler" >&2; exit 1 ;;
+esac
+[ "$1" = --list-extensions ] && printf '%s\n' ${FAKE_CODE_EXT-ms-python.python MS-vscode-remote.remote-containers}
+""",
+    # Windows-Seite unter WSL: Liste mit Windows-Zeilenenden
+    "cmd.exe": r"""#!/usr/bin/env bash
+case "${FAKE_WIN:-ok}" in
+  haengt) exec sleep 30 ;;
+  fehler) echo "'code' is not recognized as an internal or external command" >&2; exit 1 ;;
+esac
+liste=${FAKE_WIN_EXT-ms-python.python ms-vscode-remote.remote-containers}
+[ "$*" = "/d /c code --list-extensions" ] && printf '%s\r\n' $liste
+""",
+    "df": r"""#!/usr/bin/env bash
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/platzhalter 900000000 1 ${FAKE_FREI_KB:-50000000} 1% /"
+""",
+    "uname": r"""#!/usr/bin/env bash
+echo "${FAKE_UNAME:-Linux}"
+""",
+}  # fmt: skip
+
+doctor_moeglich = pytest.mark.skipif(
+    any(shutil.which(c) is None for c in (*DOCTOR_GRUND, "make")), reason="Grundbefehle für tools/doctor.sh fehlen"
+)
+
+
+def doctor(tmp_path: Path, *args: str, ohne: tuple[str, ...] = (), ueber_make: bool = False, **env: str):
+    """Startet tools/doctor.sh (oder make doctor) mit Platzhaltern. ohne: Befehle, die im PATH fehlen sollen."""
+    bindir = tmp_path / "doctor-bin"
+    bindir.mkdir()
+    for name in (*DOCTOR_GRUND, "make"):
+        if name not in ohne:
+            (bindir / name).symlink_to(shutil.which(name))
+    for name, text in DOCTOR_PLATZHALTER.items():
+        if name not in ohne:
+            (bindir / name).write_text(text, encoding="utf-8")
+            (bindir / name).chmod(0o755)
+    proc_version = tmp_path / "proc_version"
+    proc_version.write_text(env.pop("PROC_VERSION", "Linux version 6.8.0 (platzhalter)"), encoding="utf-8")
+    umgebung = {
+        "PATH": str(bindir),
+        "HOME": str(tmp_path),
+        "PORTAL_LANG": "de",
+        "DOCTOR_PROC_VERSION": str(proc_version),
+    }
+    befehl = (
+        [shutil.which("make"), "--no-print-directory", "doctor"]
+        if ueber_make
+        else [shutil.which("bash"), "tools/doctor.sh"]
+    )
+    return subprocess.run([*befehl, *args], cwd=ROOT, env=umgebung | env, capture_output=True, text=True, timeout=60)
+
+
+def stufen(ausgabe: str) -> list[tuple[str, str]]:
+    """Zeilen der Prüfungen als (Stufe, Text); die Zeilen mit dem nächsten Schritt ("-> …") zählen nicht."""
+    return re.findall(r"^  (\S+) +(.+)$", ausgabe, re.M)
+
+
+@pruefung("Einrichtung (make doctor)", "Alles vorhanden: jede Prüfung OK, Exit-Code 0 (HKA-169, AK1)")
+@doctor_moeglich
+def test_doctor_alles_ok(tmp_path):
+    result = doctor(tmp_path, ueber_make=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    gefunden = stufen(result.stdout)
+    assert len(gefunden) == 6, result.stdout  # bash, make, Docker, VS Code, Speicher, Arbeitsspeicher
+    assert all(stufe == "OK" for stufe, _ in gefunden), result.stdout
+    assert result.stdout.rstrip().endswith("Ergebnis: bereit")
+
+
+@pruefung("Einrichtung (make doctor)", "Ohne make: bash tools/doctor.sh nennt make und prüft den Rest (HKA-169, AK2)")
+@doctor_moeglich
+@pytest.mark.parametrize(("system", "rat"), [("Linux", "sudo apt install make"), ("Darwin", "xcode-select --install")])
+def test_doctor_ohne_make(tmp_path, system, rat):
+    result = doctor(tmp_path, ohne=("make",), FAKE_UNAME=system)
+    assert result.returncode == 1, result.stdout
+    assert ("FEHLT", "make fehlt") in stufen(result.stdout)
+    assert rat in result.stdout
+    assert ("OK", "Docker 29.1.3, Dienst läuft") in stufen(result.stdout)
+
+
+@pruefung("Einrichtung (make doctor)", "Docker fehlt, läuft nicht oder hängt: Fehler, Rest läuft weiter (HKA-169, AK3)")
+@doctor_moeglich
+@pytest.mark.parametrize(
+    ("fall", "erwartet"),
+    [("fehlt", "Docker fehlt"), ("aus", "Dienst läuft aber nicht"), ("haengt", "antwortet nicht innerhalb von 1 s")],
+)
+def test_doctor_docker_fehlt(tmp_path, fall, erwartet):
+    ohne = ("docker",) if fall == "fehlt" else ()
+    start = time.monotonic()
+    result = doctor(tmp_path, ohne=ohne, FAKE_DOCKER=fall, DOCTOR_ZEITGRENZE="1")
+    assert time.monotonic() - start < 20
+    assert result.returncode == 1, result.stdout
+    fehlt = [text for stufe, text in stufen(result.stdout) if stufe == "FEHLT"]
+    assert len(fehlt) == 1 and erwartet in fehlt[0], result.stdout
+    assert any(text.startswith("VS Code") for _, text in stufen(result.stdout)), result.stdout
+    assert any(text.startswith("Speicher:") for _, text in stufen(result.stdout)), result.stdout
+    assert "Ergebnis: nicht bereit, 1 Pflichtprüfung(en) fehlen" in result.stdout
+
+
+@pruefung("Einrichtung (make doctor)", "Dev Containers fehlt oder code fehlt: nur Warnung, Exit-Code 0 (HKA-169)")
+@doctor_moeglich
+@pytest.mark.parametrize("fall", ["erweiterung", "code"])
+def test_doctor_dev_containers_nur_warnung(tmp_path, fall):
+    if fall == "code":
+        result = doctor(tmp_path, ohne=("code",))
+    else:
+        result = doctor(tmp_path, FAKE_CODE_EXT="ms-python.python")
+    assert result.returncode == 0, result.stdout
+    warnungen = [text for stufe, text in stufen(result.stdout) if stufe == "WARNUNG"]
+    assert len(warnungen) == 1 and "Dev Containers" in warnungen[0], result.stdout
+    assert "ms-vscode-remote.remote-containers" in result.stdout or "code" in warnungen[0]
+
+
+@pruefung("Einrichtung (make doctor)", "Speicher: unter 5 GB Fehler, unter 10 GB Warnung, Docker unter 4 GB Warnung")
+@doctor_moeglich
+@pytest.mark.parametrize(
+    ("frei_kb", "ram", "rc", "stufe_platz", "stufe_ram"),
+    [
+        ("4500000", "16000000000", 1, "FEHLT", "OK"),  # 4,6 GB frei
+        ("9000000", "16000000000", 0, "WARNUNG", "OK"),  # 9,2 GB frei
+        ("50000000", "3000000000", 0, "OK", "WARNUNG"),  # 3 GB für Docker
+        ("50000000", "4100000000", 0, "OK", "OK"),  # Docker Desktop mit 4 GB meldet etwas über 4·10^9 Byte
+    ],
+)
+def test_doctor_speicher(tmp_path, frei_kb, ram, rc, stufe_platz, stufe_ram):
+    result = doctor(tmp_path, FAKE_FREI_KB=frei_kb, FAKE_DOCKER_RAM=ram)
+    assert result.returncode == rc, result.stdout
+    gefunden = dict((text.split(":")[0], stufe) for stufe, text in stufen(result.stdout))
+    assert gefunden["Speicher"] == stufe_platz, result.stdout
+    assert gefunden["Arbeitsspeicher für Docker"] == stufe_ram, result.stdout
+
+
+@pruefung("Einrichtung (make doctor)", "WSL: Projekt unter /mnt/c gibt nur einen Hinweis (HKA-169, AK4)")
+@doctor_moeglich
+@pytest.mark.parametrize(("pfad", "hinweis"), [("/mnt/c/Users/test/app", True), ("/home/test/app", False)])
+def test_doctor_hinweis_mnt_c(tmp_path, pfad, hinweis):
+    result = doctor(tmp_path, PROC_VERSION="Linux version 6.6.87-microsoft-standard-WSL2", DOCTOR_PFAD=pfad)
+    assert result.returncode == 0, result.stdout
+    hinweise = [text for stufe, text in stufen(result.stdout) if stufe == "HINWEIS"]
+    assert bool(hinweise) == hinweis, result.stdout
+    if hinweis:
+        assert pfad in hinweise[0] and ".devcontainer/README.md" in result.stdout
+
+
+@pruefung("Einrichtung (make doctor)", "Windows ohne WSL (Git Bash): Hinweis auf WSL2, Exit-Code 0")
+@doctor_moeglich
+def test_doctor_git_bash(tmp_path):
+    result = doctor(tmp_path, FAKE_UNAME="MINGW64_NT-10.0-26100")
+    assert result.returncode == 0, result.stdout
+    assert ("HINWEIS", "Windows ohne WSL (Git Bash) wird nicht offiziell unterstützt") in stufen(result.stdout)
+
+
+@pruefung("Einrichtung (make doctor)", "Meldungen auf Englisch mit PORTAL_LANG=en")
+@doctor_moeglich
+def test_doctor_englisch(tmp_path):
+    result = doctor(tmp_path, PORTAL_LANG="en", FAKE_DOCKER="aus")
+    assert result.returncode == 1, result.stdout
+    assert result.stdout.startswith("Checking this computer (make doctor)")
+    assert ("MISSING", "Docker is installed, but the service is not running") in stufen(result.stdout)
+    assert "Result: not ready" in result.stdout
+
+
+@pruefung("Einrichtung (make doctor)", "Falscher Aufruf: Exit-Code 2")
+@doctor_moeglich
+def test_doctor_falscher_aufruf(tmp_path):
+    result = doctor(tmp_path, "--gibt-es-nicht")
+    assert result.returncode == 2
+    assert "Unbekannte Option: --gibt-es-nicht" in result.stderr
+
+
+@pruefung("Einrichtung (make doctor)", "Läuft mit bash 3.2 (macOS): keine Sprachmittel ab bash 4")
+def test_doctor_bash_32():
+    text = (ROOT / "tools" / "doctor.sh").read_text(encoding="utf-8")
+    verboten = {
+        "declare -A": r"declare\s+-A", "local -n": r"local\s+-n", "${x,,} / ${x^^}": r"\$\{\w+(,,|\^\^)",
+        "mapfile": r"\bmapfile\b", "readarray": r"\breadarray\b", "&>>": r"&>>", "|&": r"\|&", "coproc": r"\bcoproc\b",
+    }  # fmt: skip
+    gefunden = [name for name, muster in verboten.items() if re.search(muster, text)]
+    assert not gefunden, gefunden
+
+
+@pruefung("Gleichlauf mit JavaScript", "tools/doctor.sh gleich (HKA-169)")
+@js
+def test_gleiches_doctor():
+    assert (JS_ROOT / "tools/doctor.sh").exists(), "tools/doctor.sh fehlt in awp-hka-gold-js"
+    assert (ROOT / "tools/doctor.sh").read_bytes() == (JS_ROOT / "tools/doctor.sh").read_bytes(), (
+        "tools/doctor.sh weicht ab"
+    )
+
+
+WSL = "Linux version 6.6.87-microsoft-standard-WSL2"
+
+
+@pruefung("Einrichtung (make doctor)", "WSL: Dev Containers über die Windows-Seite (cmd.exe), sonst nicht prüfbar")
+@doctor_moeglich
+@pytest.mark.parametrize(
+    ("fall", "stufe", "text"),
+    [
+        ("ok", "OK", "VS Code mit Erweiterung Dev Containers"),
+        ("fehlt", "WARNUNG", "Erweiterung Dev Containers fehlt in VS Code"),
+        ("ohne-cmd", "HINWEIS", "Erweiterung Dev Containers nicht prüfbar: cmd.exe fehlt, kein Zugriff auf Windows"),
+        ("haengt", "HINWEIS", "Erweiterung Dev Containers nicht prüfbar: Windows antwortet nicht innerhalb von 1 s"),
+        ("fehler", "HINWEIS", "Erweiterung Dev Containers nicht prüfbar: VS Code unter Windows liefert keine Liste"),
+    ],
+)
+def test_doctor_wsl_dev_containers(tmp_path, fall, stufe, text):
+    env = {"PROC_VERSION": WSL, "DOCTOR_ZEITGRENZE": "1", "FAKE_CODE_EXT": "ms-python.python"}  # code in WSL: ohne
+    if fall == "fehlt":
+        env["FAKE_WIN_EXT"] = "ms-python.python"
+    elif fall in ("haengt", "fehler"):
+        env["FAKE_WIN"] = fall
+    result = doctor(tmp_path, ohne=("cmd.exe",) if fall == "ohne-cmd" else (), **env)
+    assert result.returncode == 0, result.stdout
+    vs_code = [(s, t) for s, t in stufen(result.stdout) if "Dev Containers" in t]
+    assert vs_code == [(stufe, text)], result.stdout
+
+
+@pruefung("Einrichtung (make doctor)", "code antwortet nicht rechtzeitig oder meldet Fehler: nicht prüfbar als Hinweis")
+@doctor_moeglich
+@pytest.mark.parametrize(
+    ("fall", "text"),
+    [
+        ("haengt", "Erweiterung Dev Containers nicht prüfbar: code antwortet nicht innerhalb von 1 s"),
+        ("fehler", "Erweiterung Dev Containers nicht prüfbar: code meldet einen Fehler"),
+    ],
+)
+def test_doctor_code_nicht_pruefbar(tmp_path, fall, text):
+    start = time.monotonic()
+    result = doctor(tmp_path, FAKE_CODE=fall, DOCTOR_ZEITGRENZE="1")
+    assert time.monotonic() - start < 20
+    assert result.returncode == 0, result.stdout
+    assert [(s, t) for s, t in stufen(result.stdout) if s != "OK"] == [("HINWEIS", text)], result.stdout
+
+
+# ── Update mit Rückfall: tools/start-app.sh (HKA-170) ────────────────────────
+# tools/start-app.sh läuft gegen einen Platzhalter für docker, der Container als Dateien in $FAKE_ZUSTAND führt
+# (Inhalt: Image; <name>.laeuft: gestartet). Healthy wird ein Container, dessen Image in $FAKE_GESUND steht,
+# sonst hat er den Zustand $FAKE_KRANK. $FAKE_FEHLER nennt Schritte, die scheitern: stop, kopieren, run.
+# Pfade für rm und mv nur mit ${…:?}: Eine leere Variable bricht ab, statt einen falschen Pfad zu löschen.
+# Mit CHECK_DOCKER=1 kommt ein Lauf mit echtem Docker dazu (Rückfall mit Daten).
+
+START_PLATZHALTER = r"""#!/usr/bin/env bash
+echo "docker $*" >> "${FAKE_LOG:?}"
+z=${FAKE_ZUSTAND:?}
+scheitert() { case " ${FAKE_FEHLER:-} " in *" $1 "*) return 0 ;; esac; return 1; }
+for letztes; do :; done
+case "$1" in
+  container) [ -f "${z:?}/${letztes:?}" ] ;;
+  inspect)
+    [ -f "${z:?}/${letztes:?}" ] || exit 1
+    case "$3" in
+      *Config.Image*) cat "${z:?}/${letztes:?}" ;;
+      *)
+        if [ ! -f "${z:?}/${letztes:?}.laeuft" ]; then echo "exited "
+        else
+          case " ${FAKE_GESUND:-} " in
+            *" $(cat "${z:?}/${letztes:?}") "*) echo "running healthy" ;;
+            *) echo "running ${FAKE_KRANK:-unhealthy}" ;;
+          esac
+        fi ;;
+    esac ;;
+  stop) scheitert stop && exit 1; rm -f "${z:?}/${2:?}.laeuft" ;;
+  rename)
+    mv "${z:?}/${2:?}" "${z:?}/${3:?}"
+    if [ -f "${z:?}/${2:?}.laeuft" ]; then mv "${z:?}/${2:?}.laeuft" "${z:?}/${3:?}.laeuft"; fi ;;
+  start) touch "${z:?}/${2:?}.laeuft" ;;
+  rm) rm -f "${z:?}/${letztes:?}" "${z:?}/${letztes:?}.laeuft" ;;
+  volume) ;;
+  logs) echo "Logzeile der App" ;;
+  run)
+    if [ "$2" = --rm ]; then scheitert kopieren && exit 1; exit 0; fi
+    scheitert run && exit 1
+    echo "${letztes:?}" > "${z:?}/${4:?}"; touch "${z:?}/${4:?}.laeuft"; echo "container-id" ;;
+esac
+"""  # fmt: skip
+
+START_NAME = "app-selbsttest-app"
+START_OPTIONEN = ("--network", "hka-portal-apps", "-v", f"{START_NAME}-data:/data")
+
+
+class StartApp:
+    """Umgebung für tools/start-app.sh mit Platzhalter für docker. Aufrufe in .log, Container in .zustand."""
+
+    def __init__(self, tmp_path: Path):
+        bindir = tmp_path / "start-bin"
+        bindir.mkdir()
+        (bindir / "docker").write_text(START_PLATZHALTER, encoding="utf-8")
+        (bindir / "docker").chmod(0o755)
+        self.log, self.zustand = tmp_path / "start-aufrufe.log", tmp_path / "zustand"
+        self.log.write_text("", encoding="utf-8")
+        self.zustand.mkdir()
+        self.env = {
+            "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_LOG": str(self.log),
+            "FAKE_ZUSTAND": str(self.zustand),
+            "PORTAL_LANG": "de",
+            "START_VERSUCHE": "3",
+            "START_PAUSE": "0",
+        }
+
+    def container(self, name: str, image: str, *, laeuft: bool = True) -> None:
+        (self.zustand / name).write_text(image + "\n", encoding="utf-8")
+        if laeuft:
+            (self.zustand / f"{name}.laeuft").touch()
+
+    def image(self, name: str) -> str | None:
+        datei = self.zustand / name
+        return datei.read_text(encoding="utf-8").strip() if datei.exists() else None
+
+    def laeuft(self, name: str) -> bool:
+        return (self.zustand / f"{name}.laeuft").exists()
+
+    def start(self, image: str, *args: str, **env: str) -> subprocess.CompletedProcess:
+        befehl = ["bash", "tools/start-app.sh", *(args or (START_NAME, *START_OPTIONEN, image))]
+        return subprocess.run(befehl, cwd=ROOT, env=self.env | env, capture_output=True, text=True, timeout=60)
+
+    def aufrufe(self) -> list[str]:
+        return self.log.read_text(encoding="utf-8").splitlines()
+
+
+def kopie_aufruf(von: str, nach: str, image: str) -> str:
+    """Erwarteter Teil des Aufrufs für den Hilfscontainer, der ein Volume kopiert."""
+    return f"-v {von}:/von:ro -v {nach}:/nach --entrypoint sh {image} -c"
+
+
+@pytest.fixture
+def start_app(tmp_path):
+    return StartApp(tmp_path)
+
+
+bash_da = pytest.mark.skipif(shutil.which("bash") is None, reason="bash fehlt")
+
+
+@pruefung(
+    "Update mit Rückfall",
+    "Update: alte Version stoppen, Daten kopieren, neue healthy, alte gelöscht (HKA-170, AK1)",
+)
+@bash_da
+def test_start_app_update(start_app):
+    start_app.container(START_NAME, "app:alt")
+    result = start_app.start("app:neu", FAKE_GESUND="app:alt app:neu")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""  # Meldungen nur auf stderr: deploy.sh verwirft stdout
+    assert start_app.image(START_NAME) == "app:neu" and start_app.laeuft(START_NAME)
+    assert start_app.image(f"{START_NAME}-alt") is None
+    aufrufe = start_app.aufrufe()
+    reihenfolge = [
+        f"docker stop {START_NAME}",
+        f"docker rename {START_NAME} {START_NAME}-alt",
+        f"docker volume create {START_NAME}-data-vorher",
+        kopie_aufruf(f"{START_NAME}-data", f"{START_NAME}-data-vorher", "app:alt"),
+        f"docker run -d --name {START_NAME} --network hka-portal-apps -v {START_NAME}-data:/data app:neu",
+        f"docker rm {START_NAME}-alt",
+    ]
+    stellen = [next(i for i, z in enumerate(aufrufe) if teil in z) for teil in reihenfolge]
+    assert stellen == sorted(stellen), aufrufe
+    kopie = next(z for z in aufrufe if "/nach" in z)
+    assert "--network none" in kopie and "--cap-drop ALL" in kopie and "--read-only" in kopie
+    assert "app:alt -> app:neu" in result.stderr
+    assert f"{START_NAME}-data-vorher" in result.stderr
+
+
+@pruefung(
+    "Update mit Rückfall",
+    "Neue Version nicht healthy: alte läuft wieder mit den Daten von vorher (HKA-170, AK2, AK3)",
+)
+@bash_da
+@pytest.mark.parametrize(
+    "env",
+    [
+        pytest.param({"FAKE_KRANK": "unhealthy"}, id="unhealthy"),
+        pytest.param({"FAKE_KRANK": "starting"}, id="zeitgrenze"),
+        pytest.param({"FAKE_FEHLER": "run"}, id="startet-nicht"),
+    ],
+)
+def test_start_app_rueckfall(start_app, env):
+    start_app.container(START_NAME, "app:alt")
+    result = start_app.start("app:neu", FAKE_GESUND="app:alt", **env)
+    assert result.returncode == 1, result.stderr
+    assert start_app.image(START_NAME) == "app:alt" and start_app.laeuft(START_NAME)
+    assert start_app.image(f"{START_NAME}-alt") is None
+    aufrufe = start_app.aufrufe()
+    zurueck = kopie_aufruf(f"{START_NAME}-data-vorher", f"{START_NAME}-data", "app:alt")
+    stelle_zurueck = next(i for i, z in enumerate(aufrufe) if zurueck in z)
+    stelle_start = next(i for i, z in enumerate(aufrufe) if z == f"docker start {START_NAME}")
+    assert stelle_zurueck < stelle_start, aufrufe  # erst die Daten zurück, dann die alte Version starten
+    assert "Rückfall auf app:alt" in result.stderr
+    assert "alte Version läuft wieder" in result.stderr
+    if "FAKE_KRANK" in env:
+        assert "Logzeile der App" in result.stderr
+
+
+@pruefung("Update mit Rückfall", "Erster Start nicht healthy: Fehler mit Logzeilen, ohne Rückfall (HKA-170, AK4)")
+@bash_da
+def test_start_app_erster_start(start_app):
+    result = start_app.start("app:neu", FAKE_GESUND="app:neu")
+    assert result.returncode == 0, result.stderr
+    assert "Erster Start" in result.stderr
+    assert not any(z.startswith(("docker stop", "docker run --rm")) for z in start_app.aufrufe())
+    (start_app.zustand / START_NAME).unlink()
+    result = start_app.start("app:neu", FAKE_GESUND="")
+    assert result.returncode == 1
+    assert "ist nicht healthy (unhealthy)" in result.stderr
+    assert "Logzeile der App" in result.stderr
+    assert "Rückfall auf" not in result.stderr
+
+
+@pruefung("Update mit Rückfall", "Alte Version lässt sich nicht sichern: sie läuft weiter, nichts Neues startet")
+@bash_da
+@pytest.mark.parametrize("schritt", ["stop", "kopieren"])
+def test_start_app_sichern_scheitert(start_app, schritt):
+    start_app.container(START_NAME, "app:alt")
+    result = start_app.start("app:neu", FAKE_GESUND="app:alt app:neu", FAKE_FEHLER=schritt)
+    assert result.returncode == 1
+    assert start_app.image(START_NAME) == "app:alt" and start_app.laeuft(START_NAME)
+    assert not any(z.startswith("docker run -d") for z in start_app.aufrufe())
+
+
+@pruefung("Update mit Rückfall", "Rest eines abgebrochenen Updates wird aufgeräumt")
+@bash_da
+@pytest.mark.parametrize("mit_name", [False, True], ids=["nur-alt", "alt-und-name"])
+def test_start_app_reste(start_app, mit_name):
+    start_app.container(f"{START_NAME}-alt", "app:alt", laeuft=False)
+    if mit_name:
+        start_app.container(START_NAME, "app:mitte")
+    result = start_app.start("app:neu", FAKE_GESUND="app:alt app:mitte app:neu")
+    assert result.returncode == 0, result.stderr
+    assert start_app.image(START_NAME) == "app:neu"
+    assert start_app.image(f"{START_NAME}-alt") is None
+    assert ("app:mitte -> app:neu" if mit_name else "app:alt -> app:neu") in result.stderr
+
+
+@pruefung("Update mit Rückfall", "Falscher Aufruf: Exit-Code 2, nichts geändert; Meldungen auf Englisch")
+@bash_da
+def test_start_app_aufruf_und_sprache(start_app):
+    for args in (("app-selbsttest-app",), ("meine-app", "app:neu"), ("app-A", "app:neu")):
+        result = start_app.start("", *args)
+        assert result.returncode == 2, args
+    assert start_app.aufrufe() == []
+    start_app.container(START_NAME, "app:alt")
+    result = start_app.start("app:neu", FAKE_GESUND="app:alt", PORTAL_LANG="en")
+    assert result.returncode == 1
+    assert "Fall back to app:alt" in result.stderr
+    assert "Rückfall" not in result.stderr
+
+
+@pruefung("Update mit Rückfall", "start-app.sh läuft mit bash 3.2 (macOS): keine Sprachmittel ab bash 4")
+def test_start_app_bash_32():
+    text = (ROOT / "tools" / "start-app.sh").read_text(encoding="utf-8")
+    verboten = {
+        "declare -A": r"declare\s+-A", "local -n": r"local\s+-n", "${x,,} / ${x^^}": r"\$\{\w+(,,|\^\^)",
+        "mapfile": r"\bmapfile\b", "readarray": r"\breadarray\b", "&>>": r"&>>", "|&": r"\|&", "coproc": r"\bcoproc\b",
+    }  # fmt: skip
+    gefunden = [name for name, muster in verboten.items() if re.search(muster, text)]
+    assert not gefunden, gefunden
+
+
+@pruefung("Update mit Rückfall", "make deploy schickt start-app.sh mit und startet die App damit (HKA-170)")
+@bash_und_make
+def test_make_deploy_mit_start_app(platzhalter, tmp_path):
+    kopie = deploy_kopie(tmp_path)
+    result = platzhalter.run(
+        "make", "-s", "deploy", "VM=vm.example.invalid",
+        cwd=kopie, OWNER_REPO="hka/selbsttest-app", BAUZEIT="2026-11-25T14:30:00+01:00", PORTAL_LANG="de",
+    )  # fmt: skip
+    assert result.returncode == 0, result.stdout + result.stderr
+    ziel = f"~/deploy/{START_NAME}/start-app.sh"
+    assert any(z.startswith("scp tools/start-app.sh ") and z.endswith(f":{ziel}") for z in platzhalter.aufrufe("scp"))
+    remote = platzhalter.remote.read_text(encoding="utf-8")
+    assert f"sudo env PORTAL_LANG=de bash {ziel} {START_NAME} --network hka-portal-apps " in remote
+    assert f"docker rm -f {START_NAME}" not in remote  # die alte Version entfernt nur start-app.sh, nach dem Update
+
+
+@pruefung("Update mit Rückfall", "make deploy mit compose.yml: wie bisher, mit Hinweis ohne Rückfall (HKA-170, AK5)")
+@bash_und_make
+def test_make_deploy_compose_ohne_rueckfall(platzhalter, tmp_path):
+    kopie = deploy_kopie(tmp_path)
+    (kopie / "compose.yml").write_text("services:\n  app: {}\n", encoding="utf-8")
+    # docker compose config liefert hier eine gültige Konfiguration, alles andere geht an den Platzhalter
+    huelle = tmp_path / "compose-bin"
+    huelle.mkdir()
+    (huelle / "docker").write_text(
+        "#!/usr/bin/env bash\n"
+        'case " $* " in *" compose "*" config "*) echo \'{"services": {"app": {}}}\'; exit 0 ;; esac\n'
+        f'exec "{tmp_path / "bin" / "docker"}" "$@"\n',
+        encoding="utf-8",
+    )
+    (huelle / "docker").chmod(0o755)
+    result = platzhalter.run(
+        "make", "-s", "deploy", "VM=vm.example.invalid", cwd=kopie, OWNER_REPO="hka/selbsttest-app",
+        BAUZEIT="2026-11-25T14:30:00+01:00", PORTAL_LANG="de", PATH=f"{huelle}{os.pathsep}{platzhalter.env['PATH']}",
+    )  # fmt: skip
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not any("start-app.sh" in z for z in platzhalter.aufrufe("scp"))
+    remote = platzhalter.remote.read_text(encoding="utf-8")
+    assert "keinen Rückfall" in remote
+    assert "start-app.sh" not in remote
+    assert f"sudo docker rm -f {START_NAME}" in remote
+
+
+@pruefung("Update mit Rückfall", "Echter Docker: Rückfall mit den Daten von vorher (HKA-170, AK2, AK3)")
+@docker
+def test_start_app_echter_rueckfall():
+    if subprocess.run(["docker", "image", "inspect", "alpine:3"], capture_output=True).returncode != 0:
+        pytest.skip("Image alpine:3 fehlt (docker pull alpine:3)")
+    name = f"app-selbsttest-py{os.getpid()}"
+    images = [f"selbsttest-rueckfall-py{os.getpid()}:{stand}" for stand in ("alt", "neu")]
+    befehle = {
+        # alt schreibt seinen Stand nur beim ersten Start; healthy nur, wenn die Daten den alten Stand haben
+        "alt": 'CMD ["sh", "-c", "[ -f /data/stand ] || echo alt > /data/stand; exec sleep 600"]',
+        # neu ändert die Daten (wie eine Migration) und wird nie healthy
+        "neu": 'CMD ["sh", "-c", "echo neu > /data/stand; exec sleep 600"]',
+    }
+    gesund = {"alt": 'test "$(cat /data/stand)" = alt', "neu": "false"}
+
+    def docker_(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=120)
+
+    def start(stand: str, image: str) -> subprocess.CompletedProcess:
+        optionen = ["--health-cmd", gesund[stand], "--health-interval", "1s", "--health-retries", "1"]
+        env = os.environ | {"PORTAL_LANG": "de", "START_PAUSE": "1"}
+        befehl = ["bash", "tools/start-app.sh", name, *optionen, "-v", f"{name}-data:/data", image]
+        return subprocess.run(befehl, cwd=ROOT, env=env, capture_output=True, text=True, timeout=180)
+
+    try:
+        for stand, image in zip(("alt", "neu"), images, strict=True):
+            cid = docker_("create", "alpine:3").stdout.strip()
+            assert docker_("commit", "--change", befehle[stand], cid, image).returncode == 0
+            docker_("rm", cid)
+        erster = start("alt", images[0])
+        assert erster.returncode == 0, erster.stderr
+        result = start("neu", images[1])
+        assert result.returncode == 1, result.stderr
+        assert f"Rückfall auf {images[0]}" in result.stderr
+        assert "alte Version läuft wieder" in result.stderr, result.stderr
+        assert docker_("inspect", "-f", "{{.Config.Image}}", name).stdout.strip() == images[0]
+        stand = docker_("run", "--rm", "-v", f"{name}-data:/d", "alpine:3", "cat", "/d/stand").stdout.strip()
+        assert stand == "alt"
+        assert docker_("container", "inspect", f"{name}-alt").returncode != 0
+    finally:
+        docker_("rm", "-f", name, f"{name}-alt")
+        docker_("volume", "rm", f"{name}-data", f"{name}-data-vorher")
+        docker_("rmi", *images)
+
+
+@pruefung("Gleichlauf mit JavaScript", "tools/start-app.sh gleich (HKA-170)")
+@js
+def test_gleiches_start_app():
+    assert (JS_ROOT / "tools/start-app.sh").exists(), "tools/start-app.sh fehlt in awp-hka-gold-js"
+    assert (ROOT / "tools/start-app.sh").read_bytes() == (JS_ROOT / "tools/start-app.sh").read_bytes(), (
+        "tools/start-app.sh weicht ab"
+    )

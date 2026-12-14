@@ -4,7 +4,7 @@ Golden Master für Portal-Apps in Python (FastAPI). Der Starter enthält eine le
 
 ## Entwickeln im DevContainer
 
-Für die Entwicklung empfehlen wir den vorbereiteten DevContainer. Python, uv und Make müssen dafür nicht auf dem eigenen Rechner installiert werden; nur `make docker` und `make deploy` laufen auf dem eigenen Rechner (siehe [Wo die Befehle laufen](#wo-die-befehle-laufen)). Die Einrichtung und Nutzung beschreibt die [DevContainer-Anleitung](.devcontainer/README.md).
+Für die Entwicklung empfehlen wir den vorbereiteten DevContainer. Python, uv und Make müssen dafür nicht auf dem eigenen Rechner installiert werden; nur `make docker`, `make deploy` und `make deploy-local` laufen auf dem eigenen Rechner (siehe [Wo die Befehle laufen](#wo-die-befehle-laufen)). Die Einrichtung und Nutzung beschreibt die [DevContainer-Anleitung](.devcontainer/README.md).
 
 ## Projekt konfigurieren
 
@@ -14,6 +14,7 @@ Zuerst in `manifest.json` Name und Menütext auf Deutsch und Englisch (`name`, `
 
 | Befehl | Was passiert |
 |---|---|
+| `make doctor` | Eigenen Rechner prüfen, bevor es losgeht: bash, make, Docker, Erweiterung Dev Containers, Speicher. Nennt bei jedem Problem den nächsten Schritt. Ohne make: `bash tools/doctor.sh` |
 | `make dev` | App mit Test-Anmeldung starten: <http://localhost:8080> |
 | `make start` | App wie im Betrieb starten (ohne Test-Anmeldung) |
 | `make test` | automatische Tests |
@@ -26,7 +27,7 @@ Bei Entwicklung ohne DevContainer benötigen Sie [`uv`](https://docs.astral.sh/u
 ### Wo die Befehle laufen
 
 - `make dev`, `make start`, `make test`, `make lint` und `make check` laufen im DevContainer. Dort ist alles installiert.
-- `make docker`, `make deploy` und `make deploy-local` laufen auf dem eigenen Rechner (dem Host), nicht im DevContainer. Dort brauchen Sie bash, make und Docker mit Buildx, für `make deploy` zusätzlich ssh und scp. make kommt unter Linux über die Paketverwaltung (z. B. `sudo apt install make`), unter macOS mit den Command Line Tools (`xcode-select --install`).
+- `make doctor`, `make docker`, `make deploy` und `make deploy-local` laufen auf dem eigenen Rechner (dem Host), nicht im DevContainer. Dort brauchen Sie bash, make und Docker mit Buildx, für `make deploy` zusätzlich ssh und scp. Ob alles da ist, zeigt `make doctor` (ohne make: `bash tools/doctor.sh`). make kommt unter Linux über die Paketverwaltung (z. B. `sudo apt install make`), unter macOS mit den Command Line Tools (`xcode-select --install`).
 - **Windows:** Führen Sie diese Befehle in einem **WSL2-Terminal** aus (z. B. Ubuntu aus `wsl --install`), mit eingeschalteter WSL-Integration in Docker Desktop. make installieren Sie dort mit `sudo apt install make`. Nicht in PowerShell oder cmd: Dort fehlt make, und `bash` kann die bash aus WSL starten statt der erwarteten. In Git Bash geht es ohne make mit `bash tools/build-image.sh`, `VM=<host> bash tools/deploy.sh` und `ZIEL=lokal bash tools/deploy.sh`; dieser Weg ist unter Windows nicht getestet.
 - `make sdk-update` (Wartung durch das Plattform-Team) braucht zusätzlich rsync, also Linux, macOS oder WSL2.
 
@@ -46,6 +47,16 @@ Das Skript `tools/deploy.sh` baut das Image wie `make docker` (`linux/amd64`) un
 - Der Container läuft in der Zeitzone Europe/Berlin, auch mit `IMAGE=…` und `compose.yml` ([Zeitzone](docs/zeitzone.md)).
 - Weitere Einstellungen stehen oben in `tools/deploy.sh`.
 
+### Update und Rückfall
+
+Läuft die App schon, ersetzt `make deploy` sie nur, wenn die neue Version gesund wird (`tools/start-app.sh`, HKA-170):
+
+1. Die alte Version wird gestoppt, aber nicht gelöscht. Ihre Daten werden in das Volume `app-<slug>-data-vorher` kopiert.
+2. Die neue Version startet und hat bis zu 60 s Zeit, `healthy` zu werden.
+3. Wird sie es, ist das Update fertig. Wird sie es nicht, kommt die alte Version mit den Daten von vorher zurück. Das Skript meldet „Rückfall auf <image>“, endet mit Fehler und registriert nichts.
+
+Während des Wechsels ist die App etwa 10–30 s nicht erreichbar. Alte und neue Version laufen nie gleichzeitig, weil die neue beim Start die Datenbank migrieren kann. Den Rückfall gibt es nur mit einem Container, nicht mit `compose.yml`. Zurück zur vorherigen Version nach einem erfolgreichen Update: [Betriebsanleitung, Kapitel 6](docs/betrieb/betriebsanleitung.md#6-zurücksetzen).
+
 ### Mehrere Container (optional)
 
 Standard ist ein Container. Braucht die App mehr, zum Beispiel eine kleine Datenbank, legen Sie `compose.yml` ins Repository. `make deploy` startet dann alle Services daraus. Pflicht ist ein Service `app`. Nur `app` ist für das Portal erreichbar, die anderen Services nur innerhalb der App.
@@ -63,7 +74,7 @@ volumes:
   db-daten:
 ```
 
-Härtung und Portal-Einstellungen für `app` setzt das Skript selbst. Es bricht ab bei: `ports`, `privileged`, `network_mode`, `cap_add`, Bind-Mounts (`./ordner:…`), eigenen Netzen und `build` bei anderen Services als `app`.
+Mit `compose.yml` gibt es keinen automatischen Rückfall auf die vorherige Version. Härtung und Portal-Einstellungen für `app` setzt das Skript selbst. Es bricht ab bei: `ports`, `privileged`, `network_mode`, `cap_add`, Bind-Mounts (`./ordner:…`), eigenen Netzen und `build` bei anderen Services als `app`.
 
 ## Daten und Migrationen
 
@@ -171,7 +182,7 @@ Getrennt von den Tests der App in `tests/`. Sie laufen nicht mit `make test`.
 | Befehl | Was geprüft wird |
 |---|---|
 | `make check-skills` | `.agents/skills/`: Kopf, Regeln und Prüfungen (40 / 33 / 7), Zählung im README, Python- und JSON-Beispiele, Verweise auf Befehle und Dateien, Ruff-Verbote, Beispielantworten, Satzlänge, Gleichlauf mit `awp-hka-gold-js` |
-| `make check-starter` | Aufbau, Manifest, Abhängigkeiten, Ruff-Verbote, `Dockerfile`, Gerüst der App, Vorlagen und CSS, 401 auf jeder Route, Portal-Bibliothek, Image-Tag und Deploy (mit Platzhaltern für `docker`, `ssh`, `scp`), Zeitzone Europe/Berlin mit Negativfall, Gleichlauf mit `awp-hka-gold-js`. Mit `CHECK_DOCKER=1` zusätzlich Container bauen und starten (auch `date +%Z`), dazu zwei Images in derselben Minute |
+| `make check-starter` | Aufbau, Manifest, Abhängigkeiten, Ruff-Verbote, `Dockerfile`, Gerüst der App, Vorlagen und CSS, 401 auf jeder Route, Portal-Bibliothek, Image-Tag und Deploy (mit Platzhaltern für `docker`, `ssh`, `scp`), Zeitzone Europe/Berlin mit Negativfall, `make doctor` (mit Platzhaltern für `docker`, `code`, `df`, `uname`), Gleichlauf mit `awp-hka-gold-js`. Mit `CHECK_DOCKER=1` zusätzlich Container bauen und starten (auch `date +%Z`), dazu zwei Images in derselben Minute |
 | `make check-seiten` | jede Seite aus `tests/seiten.json` im Browser (siehe oben), Prüfregeln an Beispielseiten (auch die noch nicht aktiven), Negativfall: eingebautes fehlendes Label, „OK“ und zu wenig Kontrast müssen rot werden, Gleichlauf mit `awp-hka-gold-js` |
 | `make check` | alle drei Selbsttests, dazu `make lint` und `make test`; schreibt den gemeinsamen Prüfnachweis. Läuft nach einem Fehler weiter, damit der Nachweis immer entsteht |
 
