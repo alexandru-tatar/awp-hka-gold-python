@@ -1,6 +1,6 @@
 # Entwickeln im DevContainer
 
-Der DevContainer stellt die Entwicklungswerkzeuge für VS Code bereit. Python, uv und Make müssen Sie nicht auf Ihrem Rechner installieren. Die vorhandene [Konfiguration](devcontainer.json) richtet diese Werkzeuge sowie die Python- und Ruff-Erweiterungen automatisch ein.
+Der DevContainer stellt die Entwicklungswerkzeuge für VS Code bereit. Python, uv und Make müssen Sie für die Arbeit im DevContainer nicht auf Ihrem Rechner installieren. `make docker`, `make deploy` und `make deploy-local` laufen dagegen auf dem eigenen Rechner und brauchen dort make und bash (siehe [Wo die Befehle laufen](../README.md#wo-die-befehle-laufen)). Die vorhandene [Konfiguration](devcontainer.json) richtet diese Werkzeuge sowie die Python- und Ruff-Erweiterungen automatisch ein.
 
 Unter Linux, Windows und macOS muss diese Python-Konfiguration noch praktisch im DevContainer geprüft werden. Die Image-Plattformen AMD64 und ARM64 sind verfügbar; das ist kein Laufzeitnachweis.
 
@@ -17,6 +17,7 @@ Docker läuft auf Ihrem Rechner (dem **Host**), nicht innerhalb des DevContainer
 1. Richten Sie Docker Desktop mit WSL2 nach der [Docker-Anleitung für Windows](https://docs.docker.com/desktop/setup/install/windows-install/) ein. Falls WSL fehlt, führen Sie `wsl --install` in einer PowerShell mit Administratorrechten aus und folgen Sie den Hinweisen einschließlich eines möglichen Neustarts.
 2. Starten Sie Docker Desktop mit WSL2-Backend und Linux-Containern. Warten Sie, bis es betriebsbereit ist.
 3. Legen Sie beispielsweise `C:\Users\IhrName\Projects` an. Das Projekt darf im normalen Windows-Dateisystem liegen.
+4. Für `make docker`, `make deploy` und `make deploy-local` auf dem eigenen Rechner nutzen Sie ein WSL2-Terminal, nicht PowerShell (siehe [Wo die Befehle laufen](../README.md#wo-die-befehle-laufen)).
 
 **Optional bei langsamen Dateizugriffen:** Legen Sie das Projekt im WSL2-Dateisystem ab, etwa unter `~/Projects`. Dafür benötigen Sie Git in der WSL-Distribution, die VS-Code-Erweiterung **WSL** und die Docker-Desktop-WSL-Integration. Öffnen Sie das dort geklonte Projekt im WSL-Terminal mit `code .`, danach im DevContainer. Hintergrund: [VS Code zur Dateisystem-Performance](https://code.visualstudio.com/remote/advancedcontainers/improve-performance).
 

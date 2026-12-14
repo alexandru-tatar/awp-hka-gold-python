@@ -1,13 +1,13 @@
 ---
 name: schnittstellen
-description: Verwenden, wenn Daten aus Noten, bwSync&Share, Mail oder E-Akte geholt oder gesendet werden sollen, zum Beispiel bei „Hol die Noten aus dem Notensystem“ oder „Zeig die Dateien aus bwSync&Share“, oder wenn ein Web-Aufruf, eine Datenbankverbindung oder eine Adresse eines anderen Systems gebraucht wird.
+description: Verwenden, wenn Daten aus Noten, bwSync&Share, Raumzeit (Stundenpläne), Mail oder E-Akte geholt oder gesendet werden sollen, zum Beispiel bei „Hol die Noten aus dem Notensystem“ oder „Zeig die Dateien aus bwSync&Share“, oder wenn ein Web-Aufruf, eine Datenbankverbindung oder eine Adresse eines anderen Systems gebraucht wird.
 ---
 
-# Schnittstellen (Noten, bwSync&Share, Mail, E-Akte)
+# Schnittstellen (Noten, bwSync&Share, Raumzeit, Mail, E-Akte)
 
 Andere Systeme erreichen Sie nur über `portal.adapters`. Die App hat im Betrieb kein Internet und braucht für diese Systeme kein Passwort. Das Portal prüft, wer die Person ist und was die App darf.
 
-Was jedes System kann, steht in seiner Beschreibung im SDK: `platform_sdk/adapters/noten/README.md` und `platform_sdk/adapters/bwsync/README.md`. Für Mail und E-Akte gibt es noch keine Beschreibung; diese Systeme gibt es für Apps also noch nicht. Die Regeln des SDK stehen in der README des Portal-SDK (Abschnitt „Regeln“).
+Was jedes System kann, steht in seiner Beschreibung im SDK: `platform_sdk/adapters/noten/README.md`, `platform_sdk/adapters/bwsync/README.md` und `platform_sdk/adapters/raumzeit/README.md` (Stundenpläne je Fachsemester und Raum, nur lesend). Für Mail und E-Akte gibt es noch keine Beschreibung; diese Systeme gibt es für Apps also noch nicht. Die Regeln des SDK stehen in der README des Portal-SDK (Abschnitt „Regeln“).
 
 Sollen Dateien in bwSync&Share liegen, nutzen Sie `portal.adapters.bwsync` (Scope im Manifest). Sonst keine Schnittstelle.
 

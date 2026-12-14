@@ -1,0 +1,4 @@
+# Zeilenenden immer LF, auch unter Windows mit core.autocrlf=true (HKA-149): Skripte, Makefile und Skills laufen sonst nicht
+* text=auto eol=lf
+# Portal-Bibliothek byteweise unverändert lassen (Prüfsumme, PF-103): keine Umwandlung der Zeilenenden
+platform_sdk/** -text
