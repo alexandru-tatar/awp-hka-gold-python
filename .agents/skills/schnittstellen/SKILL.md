@@ -65,7 +65,7 @@ Verbotene Wege, die `make lint` (Ruff) meldet: `requests`, `httpx`, `urllib.requ
 
 ## Tests
 
-Im Test rufen Sie kein echtes System auf. Jedes System hat im SDK einen Fake, der sich wie das echte System verhält (gleiche Fehlertypen), zum Beispiel `FakeNoten` und `FakeBwSync`. Testen Sie auch den Fehlerfall: `fake.fail = (status, type)`.
+Im Test rufen Sie kein echtes System auf. Jedes System hat im SDK einen Fake, der sich wie das echte System verhält (gleiche Fehlertypen), zum Beispiel `FakeNoten` und `FakeBwSync`. Testen Sie auch den Teilausfall mit `fake.fail = (status, type)`: Das System ist nicht erreichbar (503) oder antwortet zu langsam (504). Die Seite zeigt dann Ihren Text mit Nummer, der Rest der Seite bleibt sichtbar.
 
 ```python
 import pytest
@@ -81,8 +81,9 @@ def noten():
     fake.uninstall()
 
 
-def test_noten_nicht_abrufbar(client, noten):
-    noten.fail = (503, transport.BACKEND_UNAVAILABLE)
+@pytest.mark.parametrize("fail", [(503, transport.BACKEND_UNAVAILABLE), (504, transport.BACKEND_TIMEOUT)])
+def test_noten_teilausfall(client, noten, fail):
+    noten.fail = fail
     ...
 ```
 
