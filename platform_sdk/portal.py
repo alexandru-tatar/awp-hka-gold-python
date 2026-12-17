@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request
@@ -16,6 +17,7 @@ from .adapters.bwsync import connect as bwsync_connect
 from .config import Config
 from .context import User
 from .errors import AdapterError, PortalHTTPError
+from .httpclient import SharedHttp
 from .i18n import pick_language, t
 from .jwks import JwksCache
 from .layout import Layout
@@ -29,9 +31,11 @@ class Portal:
         self.config = config
         self.base_path = config.base_path
         self.manifest = config.manifest
-        self.jwks = JwksCache(f"{config.api_url}/.well-known/jwks.json")
-        self.adapters = Adapters(config)
-        self._layout = Layout(config)
+        # Ein HTTP-Client zum Portal für Menü und JWKS, solange der Prozess läuft (HKA-162); `install()` schließt ihn beim Beenden.
+        self.http = SharedHttp()
+        self.jwks = JwksCache(f"{config.api_url}/.well-known/jwks.json", http=self.http)
+        self.adapters = Adapters(config)  # eigener Client zum Adapter-Dienst
+        self._layout = Layout(config, self.http)
 
     @classmethod
     def from_env(cls, manifest_path: str = "manifest.json") -> Portal:
@@ -41,6 +45,7 @@ class Portal:
         """Prüfung der Anmeldung vor allen Routen, /healthz, Statusseite ``<base>/status``, im Entwicklungsmodus die Test-Anmeldung und die
         Standardbehandlung aller Fehler, die die App nicht selbst abfängt (sdk/README.md, „Fehler: Standard“)."""
         app.add_middleware(PortalMiddleware, portal=self)
+        self._close_with(app)
         app.add_exception_handler(PortalHTTPError, self._error_response)
         app.add_exception_handler(AdapterError, self._unhandled)
         app.add_exception_handler(Exception, self._unhandled)
@@ -64,6 +69,25 @@ class Portal:
             # kit/ legt erst `make sdk-release` an; in den SDK-Tests fehlt es
             app.mount("/__dev/kit", StaticFiles(directory=KIT_DIR, check_dir=False), name="portal-dev-kit")
             app.include_router(devshim.router(self))
+
+    def _close_with(self, app: FastAPI) -> None:
+        """Die gemeinsamen HTTP-Clients beim Herunterfahren der App schließen, auch wenn die App ein eigenes ``lifespan`` hat."""
+        inner = app.router.lifespan_context
+
+        @asynccontextmanager
+        async def lifespan(scope_app: FastAPI):
+            try:
+                async with inner(scope_app) as state:
+                    yield state
+            finally:
+                await self.aclose()
+
+        app.router.lifespan_context = lifespan
+
+    async def aclose(self) -> None:
+        """Die gemeinsamen HTTP-Clients (Portal, Adapter) schließen. ``install()`` ruft das beim Herunterfahren selbst auf."""
+        await self.http.aclose()
+        await self.adapters.aclose()
 
     def router(self, **kw) -> APIRouter:
         return APIRouter(prefix=self.base_path, **kw)

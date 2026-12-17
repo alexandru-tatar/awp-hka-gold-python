@@ -20,6 +20,9 @@ if TYPE_CHECKING:
     from .portal import Portal
 
 COOKIE = "portal_dev"
+# Zweites Cookie für die Live-Vorschau unter „Meine Apps“ im Portal: Dort läuft die App in einem <iframe> einer anderen
+# Website, und Cookies mit SameSite=Lax schickt der Browser dann nicht mit. Secure geht auch auf http://localhost.
+FRAME_COOKIE = "portal_dev_frame"
 _KEY = secrets.token_bytes(32)  # neu bei jedem Start: alte Test-Anmeldungen verfallen
 
 TEST_PERSONS = [
@@ -33,7 +36,7 @@ def _sign(data: bytes) -> str:
 
 
 def user_from_cookie(request: Request) -> User | None:
-    raw = request.cookies.get(COOKIE, "")
+    raw = request.cookies.get(COOKIE) or request.cookies.get(FRAME_COOKIE, "")
     payload, _, signature = raw.partition(".")
     if not payload or not hmac.compare_digest(_sign(payload.encode()), signature):
         return None
@@ -62,7 +65,9 @@ def router(portal: Portal) -> APIRouter:
             json.dumps({"sub": person["sub"], "name": person["name"], "roles": roles}).encode()
         ).decode()
         response = RedirectResponse(portal.base_path or "/", status_code=303)
-        response.set_cookie(COOKIE, f"{payload}.{_sign(payload.encode())}", httponly=True, samesite="lax")
+        value = f"{payload}.{_sign(payload.encode())}"
+        response.set_cookie(COOKIE, value, httponly=True, samesite="lax")
+        response.headers.append("set-cookie", f"{FRAME_COOKIE}={value}; HttpOnly; Path=/; SameSite=None; Secure; Partitioned")
         return response
 
     return r

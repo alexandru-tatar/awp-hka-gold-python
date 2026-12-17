@@ -10,6 +10,7 @@ import httpx
 
 from ..context import current_assertion, current_request_id, current_user
 from ..errors import AdapterError
+from ..httpclient import SharedHttp
 
 ADAPTERS = Path(__file__).parent  # Testdaten: adapters/<system>/fixtures/<sub>.json
 # Allgemeine Fehlertypen (für alle Systeme). Bedeutung und typische Reaktion: sdk/README.md und die README je System.
@@ -24,6 +25,13 @@ SCOPE_NOT_GRANTED = "scope-not-granted"  # der App fehlt das Recht im Manifest (
 # Arten (sdk/README.md, „Fehler: Standard“). Jeder andere type ist fachlich, auch ein unbekannter.
 TECHNICAL_TYPES = frozenset({BACKEND_UNAVAILABLE, BACKEND_TIMEOUT, CONTRACT_VIOLATION})
 CALL_TYPES = frozenset({NO_USER_CONTEXT, NOT_IMPLEMENTED, DOWNLOAD_TOO_LARGE, SCOPE_NOT_GRANTED})
+
+# Wartezeiten auf den Adapter (HKA-172): länger als im Adapter (lesen 6 s, Dateien 25 s), damit dessen Fehler mit
+# Vorgangsnummer ankommt, und kürzer als im Gateway (30 s), damit die App ihre eigene Seite zeigen kann.
+# Jeder Aufruf gibt seine Zeitgrenze selbst mit (`timeout=`); der HTTP-Client ist geteilt (HKA-162).
+READ_TIMEOUT_SECONDS = 8.0  # get
+FILE_TIMEOUT_SECONDS = 28.0  # send, put_bytes, get_bytes, open_stream (z. B. ZIP)
+CONNECT_TIMEOUT_SECONDS = 5.0  # open_stream: Verbindungsaufbau
 
 
 def category(err: AdapterError) -> str:
@@ -45,6 +53,7 @@ class Transport(Protocol):
     async def put_bytes(self, path: str, data: bytes) -> None: ...
     async def get_bytes(self, path: str, *, max_bytes: int) -> bytes: ...
     async def open_stream(self, path: str) -> AdapterStream: ...
+    async def aclose(self) -> None: ...
 
 
 class AdapterStream:
@@ -52,11 +61,11 @@ class AdapterStream:
 
     Fehler des Adapters kommen schon beim Öffnen als :class:`AdapterError`, also bevor die App antwortet.
     Der Strom schließt sich am Ende selbst; bricht die App vorher ab, ``await stream.aclose()`` aufrufen
-    (z. B. ``background=BackgroundTask(stream.aclose)``). Mehrfaches Schließen schadet nicht.
+    (z. B. ``background=BackgroundTask(stream.aclose)``). Mehrfaches Schließen schadet nicht. Geschlossen wird nur die
+    Antwort (und damit die Verbindung): den HTTP-Client teilt sich das ganze SDK (HKA-162).
     """
 
-    def __init__(self, client: httpx.AsyncClient, response: httpx.Response) -> None:
-        self._client = client
+    def __init__(self, response: httpx.Response) -> None:
         self._response = response
         self._closed = False
 
@@ -72,12 +81,16 @@ class AdapterStream:
             return
         self._closed = True
         await self._response.aclose()
-        await self._client.aclose()
 
 
 class HttpTransport:
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, http: SharedHttp | None = None) -> None:
         self._base = base_url.rstrip("/")
+        # Ein Client für alle Aufrufe zum Adapter (HKA-162), nicht einer je Aufruf; `Adapters.aclose()` schließt ihn.
+        self._http = http or SharedHttp(lambda: httpx.AsyncClient(follow_redirects=False))
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
 
     async def put_bytes(self, path: str, data: bytes) -> None:
         await self._file_request("PUT", path, data=data)
@@ -99,28 +112,29 @@ class HttpTransport:
         if method == "PUT":
             headers["Content-Type"] = "application/octet-stream"
         try:
-            async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
-                async with client.stream(method, self._base + path, headers=headers, content=data) as response:
-                    if not response.is_success:
-                        await response.aread()
-                        raise _problem(response)
-                    if response.status_code != (204 if method == "PUT" else 200):
-                        raise AdapterError(502, CONTRACT_VIOLATION, "", request_id)
-                    if method == "PUT":
-                        return b""  # 204 has no JSON body.
-                    body = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        if len(body) + len(chunk) > max_bytes:
-                            raise AdapterError(413, DOWNLOAD_TOO_LARGE, f"mehr als max_bytes={max_bytes}", request_id)
-                        body.extend(chunk)
-                    return bytes(body)
+            client = self._http.client()
+            async with client.stream(method, self._base + path, headers=headers, content=data,
+                                     timeout=FILE_TIMEOUT_SECONDS) as response:
+                if not response.is_success:
+                    await response.aread()
+                    raise _problem(response)
+                if response.status_code != (204 if method == "PUT" else 200):
+                    raise AdapterError(502, CONTRACT_VIOLATION, "", request_id)
+                if method == "PUT":
+                    return b""  # 204 has no JSON body.
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(body) + len(chunk) > max_bytes:
+                        raise AdapterError(413, DOWNLOAD_TOO_LARGE, f"mehr als max_bytes={max_bytes}", request_id)
+                    body.extend(chunk)
+                return bytes(body)
         except httpx.TimeoutException:
             raise AdapterError(504, BACKEND_TIMEOUT, "", request_id) from None
         except httpx.HTTPError:
             raise AdapterError(503, BACKEND_UNAVAILABLE, "", request_id) from None
 
     async def open_stream(self, path: str) -> AdapterStream:
-        """GET mit gestreamter Antwort (200), z. B. ZIP eines Ordners. Ohne Obergrenze; Verbindung 5 s, sonst 60 s."""
+        """GET mit gestreamter Antwort (200), z. B. ZIP eines Ordners. Ohne Obergrenze; Verbindung 5 s, sonst 28 s."""
         token = current_assertion.get()
         if token is None:
             raise AdapterError(500, NO_USER_CONTEXT, _NO_USER)
@@ -128,23 +142,23 @@ class HttpTransport:
         headers = {"Authorization": f"Bearer {token}"}
         if request_id:
             headers["X-Request-Id"] = request_id
-        client = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=5.0), follow_redirects=False)
+        client = self._http.client()
         try:
-            response = await client.send(client.build_request("GET", self._base + path, headers=headers), stream=True)
+            response = await client.send(
+                client.build_request("GET", self._base + path, headers=headers,
+                                     timeout=httpx.Timeout(FILE_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)),
+                stream=True)
         except httpx.TimeoutException:
-            await client.aclose()
             raise AdapterError(504, BACKEND_TIMEOUT, "", request_id) from None
         except httpx.HTTPError:
-            await client.aclose()
             raise AdapterError(503, BACKEND_UNAVAILABLE, "", request_id) from None
         if response.status_code != 200:
             await response.aread()
             await response.aclose()
-            await client.aclose()
             if not response.is_success:
                 raise _problem(response)
             raise AdapterError(502, CONTRACT_VIOLATION, "", request_id)
-        return AdapterStream(client, response)
+        return AdapterStream(response)
 
     async def get(self, path: str, params: dict[str, str] | None) -> Any:
         token = current_assertion.get()
@@ -154,8 +168,9 @@ class HttpTransport:
         if request_id := current_request_id.get():
             headers["X-Request-Id"] = request_id
         try:
-            async with httpx.AsyncClient(timeout=8) as client:  # keine automatische Wiederholung
-                response = await client.get(self._base + path, params=params, headers=headers)
+            # keine automatische Wiederholung
+            response = await self._http.client().get(self._base + path, params=params, headers=headers,
+                                                    timeout=READ_TIMEOUT_SECONDS)
         except httpx.TimeoutException:
             raise AdapterError(504, BACKEND_TIMEOUT, "", request_id) from None
         except httpx.HTTPError:
@@ -175,8 +190,9 @@ class HttpTransport:
         if request_id:
             headers["X-Request-Id"] = request_id
         try:
-            async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:  # keine Wiederholung
-                response = await client.request(method, self._base + path, headers=headers, json=body)
+            # keine Wiederholung
+            response = await self._http.client().request(method, self._base + path, headers=headers, json=body,
+                                                        timeout=FILE_TIMEOUT_SECONDS)
         except httpx.TimeoutException:
             raise AdapterError(504, BACKEND_TIMEOUT, "", request_id) from None
         except httpx.HTTPError:
@@ -192,6 +208,9 @@ class FixtureTransport:
 
     Raumzeit hat keine Daten je Person: dort gelten für alle `raumzeit/fixtures/testdaten.json` (wie `FakeRaumzeit`).
     """
+
+    async def aclose(self) -> None:
+        return None  # kein Client
 
     async def put_bytes(self, path: str, data: bytes) -> None:
         raise AdapterError(501, NOT_IMPLEMENTED, _DEV_ONLY)

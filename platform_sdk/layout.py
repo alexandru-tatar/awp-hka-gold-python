@@ -16,6 +16,7 @@ from markupsafe import Markup
 
 from .config import Config
 from .context import User, current_assertion
+from .httpclient import SharedHttp
 from .i18n import language, texts
 
 log = logging.getLogger("platform_sdk")
@@ -23,8 +24,9 @@ env = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), 
 
 
 class Layout:
-    def __init__(self, config: Config) -> None:
+    def __init__(self, config: Config, http: SharedHttp | None = None) -> None:
         self.config = config
+        self._http = http or SharedHttp()  # ein Client für alle Seitenaufrufe (HKA-162), nicht einer je Aufruf
         self._kit = "kit"  # zuletzt bekannter Kit-Name, damit der Ersatz-Rahmen gestaltet bleibt
 
     async def render(self, *, title: str, body: str, current: str, user: User) -> str:
@@ -70,12 +72,12 @@ class Layout:
         if token is None:
             return None
         try:
-            async with httpx.AsyncClient(timeout=2) as client:
-                response = await client.get(
-                    f"{self.config.api_url}/nav",
-                    headers={"Authorization": f"Bearer {token}", "Accept-Language": language()},
-                )
-                response.raise_for_status()
+            response = await self._http.client().get(
+                f"{self.config.api_url}/nav",
+                headers={"Authorization": f"Bearer {token}", "Accept-Language": language()},
+                timeout=2,
+            )
+            response.raise_for_status()
         except httpx.HTTPError as exc:
             log.warning("Menü nicht abrufbar, Ersatz-Menü: %s", type(exc).__name__)
             return None

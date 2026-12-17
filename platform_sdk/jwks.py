@@ -10,6 +10,8 @@ from typing import Any
 import httpx
 import jwt
 
+from .httpclient import SharedHttp
+
 log = logging.getLogger("platform_sdk")
 
 FRESH_S = 300
@@ -18,8 +20,9 @@ STALE_MAX_S = 3600
 
 
 class JwksCache:
-    def __init__(self, url: str | None, keys: dict[str, Any] | None = None) -> None:
+    def __init__(self, url: str | None, keys: dict[str, Any] | None = None, http: SharedHttp | None = None) -> None:
         self._url = url
+        self._http = http or SharedHttp()
         self._keys: dict[str, Any] = dict(keys or {})
         self._fetched_at = time.time() if keys else 0.0
         self._last_unknown = float("-inf")
@@ -55,9 +58,8 @@ class JwksCache:
             if self._fetched_at != started:  # ein anderer Aufruf hat schon geholt
                 return
             try:
-                async with httpx.AsyncClient(timeout=2) as client:
-                    response = await client.get(self._url)
-                    response.raise_for_status()
+                response = await self._http.client().get(self._url, timeout=2)
+                response.raise_for_status()
                 jwk_set = jwt.PyJWKSet.from_dict(response.json())
                 self._keys = {k.key_id: k.key for k in jwk_set.keys if k.key_id}
                 self._fetched_at = time.time()

@@ -15,10 +15,14 @@ from .transport import FixtureTransport, HttpTransport
 
 class Adapters:
     def __init__(self, config: Config) -> None:
-        transport = HttpTransport(config.adapters_url) if config.adapters_url else FixtureTransport()
-        self.noten = NotenClient(transport)
-        self.bwsync = BwSyncClient(transport)
-        self.raumzeit = RaumzeitClient(transport)
+        self._transport = HttpTransport(config.adapters_url) if config.adapters_url else FixtureTransport()
+        self.noten = NotenClient(self._transport)
+        self.bwsync = BwSyncClient(self._transport)
+        self.raumzeit = RaumzeitClient(self._transport)
+
+    async def aclose(self) -> None:
+        """Den gemeinsamen HTTP-Client zu den Adaptern schließen (HKA-162); ``Portal.aclose()`` ruft das beim Beenden."""
+        await self._transport.aclose()
 
 
 __all__ = ["Adapters"]
