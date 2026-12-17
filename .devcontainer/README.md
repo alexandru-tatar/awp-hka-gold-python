@@ -59,13 +59,17 @@ Andere Erweiterungen können Sie in der Ansicht **Erweiterungen** über **Instal
 
 ## Anwendung und Prüfungen ausführen
 
-Starten Sie im Container-Terminal:
+Die App startet von selbst: Sobald der DevContainer eingerichtet ist, führt VS Code `make dev` im Terminal **App starten (make dev)** aus (Aufgabe in [.vscode/tasks.json](../.vscode/tasks.json)). Fragt VS Code beim ersten Mal, ob Aufgaben beim Öffnen des Ordners automatisch laufen dürfen, erlauben Sie es. Ohne diese Erlaubnis starten Sie die App im Container-Terminal selbst:
 
 ```sh
 make dev
 ```
 
-Lassen Sie das Terminal geöffnet und öffnen Sie auf Ihrem Rechner <http://localhost:8080>. Wählen Sie in der Test-Anmeldung eine Testperson und Rolle. Ein zusätzlicher Portal-Dienst ist nicht erforderlich. Mit **Strg+C** im Terminal beenden Sie die Anwendung, auch unter macOS.
+Die App läuft auf <http://localhost:8080>; VS Code öffnet dazu eine Vorschau. Wählen Sie in der Test-Anmeldung eine Testperson und Rolle. Ein zusätzlicher Portal-Dienst ist nicht erforderlich. Gespeicherte Änderungen lädt die App selbst neu.
+
+**Live-Vorschau im Portal:** Unter **Meine Apps** im Portal zeigt die Seite Ihrer App dieselbe Vorschau. So sehen Sie Ihre Änderungen, bevor Sie sie nach `develop` pushen. Die Vorschau braucht den Port 8080 auf Ihrem Rechner; ist er belegt, meldet VS Code das in der Ansicht **Ports**.
+
+Mit **Strg+C** im Terminal beenden Sie die Anwendung, auch unter macOS. Neu starten: Befehlspalette, **Tasks: Restart Running Task**.
 
 Für alle Prüfungen führen Sie `make check` in einem weiteren Container-Terminal aus. Das umfasst `make lint`, `make test` und die [Golden-Master-Selbsttests](../README.md#selbsttests-des-golden-master-plattform-team).
 
@@ -91,7 +95,7 @@ Warten Sie nach dem Öffnen oder Rebuild auf den Abschluss der Einrichtung, bevo
 | Befehl oder Werkzeug fehlt | Dev-Containers-Erweiterung und geöffneten Projektordner prüfen. Für Projektbefehle ein neues Terminal im vollständig eingerichteten DevContainer öffnen. |
 | Einrichtung scheitert | Über die Befehlspalette **Dev Containers: Show Container Log** öffnen. Netzwerk und Speicherplatz prüfen; bei Proxy-, Zertifikats- oder Rechteproblemen die IT einbeziehen. |
 | Commit bricht mit „Gitleaks (Secrets suchen)…Failed“ ab | Gitleaks hat ein Secret gefunden, die Fundstelle steht in der Ausgabe. Nehmen Sie den Wert aus der Datei und lassen Sie ihn als Umgebungsvariable `APP_SECRET_…` eintragen (Skill `secrets`). |
-| Browser erreicht die App nicht | `make dev` starten und in der VS-Code-Ansicht **Ports** die lokale Adresse für Port 8080 prüfen. |
+| Browser erreicht die App nicht | Läuft das Terminal **App starten (make dev)**? Sonst `make dev` starten. In der VS-Code-Ansicht **Ports** prüfen, ob Port 8080 weitergeleitet ist. Belegt ein anderes Programm (etwa ein zweiter DevContainer) den Port, beenden Sie es. |
 
 ## Sicherheit und Grenzen
 

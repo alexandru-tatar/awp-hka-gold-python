@@ -1,0 +1,17 @@
+{
+  // Live-Vorschau: Beim Öffnen im Dev Container startet VS Code „make dev“ in einem eigenen Terminal (App mit
+  // Test-Anmeldung auf http://localhost:8080). Gespeicherte Änderungen lädt die App selbst neu. Ansehen in VS Code
+  // (Vorschau öffnet sich von selbst) oder im Portal unter „Meine Apps“. Neu starten: Befehl „Tasks: Restart Running Task“.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "App starten (make dev)",
+      "type": "shell",
+      "command": "make dev",
+      "isBackground": true,
+      "problemMatcher": [],
+      "runOptions": { "runOn": "folderOpen", "instanceLimit": 1 },
+      "presentation": { "reveal": "always", "panel": "dedicated", "focus": false, "clear": true }
+    }
+  ]
+}

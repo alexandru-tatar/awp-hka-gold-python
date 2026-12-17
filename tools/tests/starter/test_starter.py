@@ -889,6 +889,20 @@ def test_devcontainer_richtet_commit_schutz_ein():
     assert "bash tools/commit-schutz.sh" in devcontainer["postCreateCommand"]
 
 
+@pruefung("DevContainer", "make dev startet beim Öffnen auf festem Port 8080 (Live-Vorschau unter „Meine Apps“)")
+def test_devcontainer_startet_make_dev_fuer_die_live_vorschau():
+    devcontainer = json.loads((ROOT / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8"))
+    port = devcontainer["portsAttributes"]["8080"]
+    assert devcontainer["forwardPorts"] == [8080] and port["requireLocalPort"] is True
+    assert devcontainer["waitFor"] == "postCreateCommand"   # Aufgabe erst nach uv sync / npm ci
+    text = (ROOT / ".vscode" / "tasks.json").read_text(encoding="utf-8")
+    tasks = json.loads("\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//")))["tasks"]
+    task = next(t for t in tasks if t["command"] == "make dev")
+    assert task["runOptions"]["runOn"] == "folderOpen" and task["isBackground"] is True
+    # Nicht als postAttachCommand: devcontainers/ci würde auf das laufende make dev warten.
+    assert "make dev" not in devcontainer.get("postAttachCommand", "") + devcontainer.get("postStartCommand", "")
+
+
 commit_werkzeuge = pytest.mark.skipif(
     not (shutil.which("gitleaks") and shutil.which("pre-commit")),
     reason="Gitleaks oder pre-commit fehlt (tools/commit-schutz.sh einrichten, im DevContainer automatisch)",
