@@ -8,6 +8,14 @@
   "forwardPorts": [
     8080
   ],
+  "portsAttributes": {
+    "8080": {
+      "label": "App (make dev)",
+      "requireLocalPort": true,
+      "onAutoForward": "openPreview"
+    }
+  },
+  "waitFor": "postCreateCommand",
   "customizations": {
     "vscode": {
       "extensions": [
